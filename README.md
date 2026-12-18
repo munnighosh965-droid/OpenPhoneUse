@@ -43,7 +43,9 @@
 
 While enabled, the listener can restart when OpenPhoneUse is foregrounded. Locking the phone, taking a call, starting an unrelated task, or ending a task unsuccessfully resets direct follow-ups. During follow-ups, nearby speech can go directly to your assistant. Turn off **Keep listening after tasks** to require a wake word or gesture each time.
 
-The bundled [“Yes, sir” clip](app/src/main/res/raw/yes_sir.wav) was generated with ElevenLabs (George). The app preloads it and pauses microphone input while it plays. Wake detection and playback work offline.
+The wake detector requires agreement between a dedicated Jarvis keyword model and a completed, high-confidence single-word transcript. Wait for [“Yes, sir”](app/src/main/res/raw/yes_sir.wav) before the command. A deliberate assistant button press still works without saying Jarvis.
+
+In **Settings → Display and voice**, turn on **Read answers aloud** and select **English** for spoken replies. The same offline British male Piper voice provides the wake response and English task results. Other languages use Android speech. Microphone capture pauses during synthesis, playback and a short echo guard. See [speech model credits and source links](app/src/main/assets/Jarvis-NOTICE.txt).
 
 The microphone pauses while locked, during calls, in-app dictation and active tasks. Listening uses extra battery. Anyone nearby or a recording can trigger a command. The wake phrase does not identify the speaker. Only enable this in a trusted environment.
 

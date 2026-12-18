@@ -26,3 +26,6 @@
 -keep class com.sun.jna.** { *; }
 -dontwarn java.awt.**
 -dontwarn javax.swing.**
+
+# JNI reads model configuration fields by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

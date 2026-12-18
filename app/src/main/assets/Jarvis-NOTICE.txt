@@ -1,0 +1,21 @@
+OpenPhoneUse voice components
+
+The offline wake check uses the Apache-2.0 sherpa-onnx GigaSpeech Zipformer 3.3M (2024-01-01).
+https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+Archive SHA-256 f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a
+The packaged int8 encoder, decoder and joiner were renamed. jarvis.txt is the app's keyword list.
+
+UK English voice: Piper northern_english_male medium, converted and quantized by sherpa-onnx. Includes data from OpenSLR 83, UK and Ireland English dialects, Google. CC BY-SA 4.0. See CC-BY-SA-4.0.txt, the model card and https://www.openslr.org/83/.
+https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-northern_english_male-medium-int8.tar.bz2
+Archive SHA-256 9b2afdc8f35426f6b2739f255e67841679a52b56d19ece874a1eae208cb88ad1
+The packaged model is renamed voice.onnx. The wake acknowledgement was synthesized from this same model.
+
+sherpa-onnx v1.12.36, Apache-2.0. See Apache-2.0.txt.
+https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.36
+https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.36/sherpa-onnx-static-link-onnxruntime-1.12.36.aar
+AAR SHA-256 4c55c99a8333862142675f24b2ce7f105d95df5c65fe9c4f6f299abe0114f4af
+ONNX Runtime, Copyright Microsoft Corporation. https://github.com/microsoft/onnxruntime
+eSpeak NG and its data are GPLv3. See espeak-COPYING.txt.
+Source for the eSpeak NG build used by the runtime:
+https://github.com/csukuangfj/espeak-ng/tree/f6fed6c58b5e0998b8e68c6610125e2d07d595a7
+App source and build files: https://github.com/munnighosh965-droid/OpenPhoneUse

@@ -4,18 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HandsFreeCommandTest {
-    @Test fun wakesOnStablePartialBeforeEndOfSpeech() {
+    @Test fun bothEnginesMustAgreeOnOneFinalWord() {
         val wake = JarvisWake()
-        assertFalse(wake.detected("jarvis", false))
-        assertTrue(wake.detected("Jarvis", false))
-        assertTrue(JarvisWake().detected("jarvis", true))
+        repeat(3) { assertFalse(wake.confirm("jarvis", 1.0, 0.60, 900)) }
+        wake.keyword(1000)
+        assertTrue(wake.confirm("Jarvis", 0.99, 0.55, 1410))
+        assertFalse(wake.confirm("Jarvis", 0.99, 0.55, 1510))
     }
 
-    @Test fun rejectsLookalikesOldPhraseAndRevisedPartial() {
+    @Test fun rejectsLookalikesUncertainSpeechAndStaleOrReusedHits() {
         val wake = JarvisWake()
         for (words in listOf("", "ok computer", "service", "jar", "hey jarvis", "harvest", "[unk]")) {
-            assertFalse(wake.detected("jarvis", false))
-            assertFalse(wake.detected(words, true))
+            wake.keyword(100)
+            assertFalse(wake.confirm(words, 1.0, 0.55, 210))
+            assertFalse(wake.confirm("jarvis", 1.0, 0.55, 220))
+        }
+        wake.keyword(500)
+        assertFalse(wake.confirm("jarvis", 1.0, 0.55, 1900))
+        wake.keyword(500)
+        assertFalse(wake.confirm("jarvis", 0.85, 0.55, 800))
+        for (length in listOf(0.0, 0.20, 2.0, Double.NaN)) {
+            wake.keyword(500)
+            assertFalse(wake.confirm("jarvis", 1.0, length, 800))
         }
     }
 

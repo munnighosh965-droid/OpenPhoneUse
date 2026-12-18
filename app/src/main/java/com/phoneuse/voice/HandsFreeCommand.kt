@@ -5,14 +5,18 @@ internal const val WAKE_GRAMMAR =
     """["jarvis","service","services","harvest","travis","office","james","java","jar","charles","hello","yes sir","turn on the lights","[unk]"]"""
 
 internal class JarvisWake {
-    private var candidate = false
+    private var keywordAt: Long? = null
 
-    /** Confirm with the next 50 ms audio frame, without waiting for end-of-speech. */
-    fun detected(text: String, final: Boolean): Boolean {
-        val match = text.trim().equals("jarvis", ignoreCase = true)
-        val wake = match && (candidate || final)
-        candidate = match && !wake && !final
-        return wake
+    fun keyword(now: Long) {
+        keywordAt = now
+    }
+
+    /** A keyword hit is consumed by exactly one final utterance, even if that utterance is rejected. */
+    fun confirm(text: String, confidence: Double, duration: Double, now: Long): Boolean {
+        val hit = keywordAt
+        keywordAt = null
+        return hit != null && now - hit in 0L..1200L && text.trim().equals("jarvis", true) &&
+            confidence >= 0.92 && duration in 0.30..1.40
     }
 }
 

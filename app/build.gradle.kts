@@ -15,8 +15,8 @@ android {
         applicationId = "com.phoneuse"
         minSdk = 30
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.0.14"
+        versionCode = 15
+        versionName = "0.0.15"
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
@@ -71,6 +71,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.12.36.aar"))
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

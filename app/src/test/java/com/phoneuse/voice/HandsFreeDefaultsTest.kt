@@ -37,8 +37,8 @@ class HandsFreeDefaultsTest {
             val session = VoiceTurns.Session()
             val turns = VoiceTurns()
             val initial = CommandWindow(false)
-            if (button) wake.request(100)
-            if (wake.consume(110) || voice.detected("jarvis", true)) initial.afterReply(900)
+            if (button) wake.request(100) else voice.keyword(100)
+            if (wake.consume(110) || voice.confirm("jarvis", 1.0, 0.56, 600)) initial.afterReply(900)
             assertEquals("open maps", initial.command("open maps", 2000))
             repeat(4) {
                 turns.start()

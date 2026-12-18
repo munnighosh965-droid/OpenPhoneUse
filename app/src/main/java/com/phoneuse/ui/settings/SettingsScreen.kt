@@ -348,7 +348,7 @@ fun SettingsScreen(
                     com.phoneuse.chat.setDiagnostics(context, it)
                     diagnosticControls = it
                 }
-                SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
+                SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads completed tasks aloud. English uses a British male voice.", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
             }
 
             Section(tr("Privacy", "개인정보"))

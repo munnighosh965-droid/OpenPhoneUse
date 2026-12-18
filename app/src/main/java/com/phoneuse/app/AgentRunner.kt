@@ -303,6 +303,10 @@ class AgentRunner(
         }
         // A new run silences a reply still being read aloud (not a refused one, e.g. a routine firing while busy).
         ReadAloud.stop()
+        if (source != Source.ROUTINE) scope.launch {
+            if (settings.readAloud.first() && (settings.voiceLanguage.first().tag?.startsWith("en")
+                    ?: (java.util.Locale.getDefault().language == "en"))) ReadAloud.prepareEnglish(context)
+        }
         val started = overlay!!
         // The run's end, or a job cancelled before its body ever ran: reset state, release the overlay, free the slot.
         launched.invokeOnCompletion { cause ->

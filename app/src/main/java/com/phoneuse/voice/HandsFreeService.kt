@@ -26,8 +26,6 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
-import java.io.File
-import java.util.zip.ZipInputStream
 
 class HandsFreeService : Service() {
     companion object {
@@ -86,11 +84,15 @@ class HandsFreeService : Service() {
                 try {
                     withContext(Dispatchers.IO) {
                         microphone.withLock {
-                            Model(modelPath()).use { model ->
+                            Model(JarvisModels.directory(this@HandsFreeService, MODEL).path).use { model ->
                                 val reply = checkNotNull(MediaPlayer.create(this@HandsFreeService, R.raw.yes_sir))
                                 try {
                                     Recognizer(model, RATE.toFloat(), WAKE_GRAMMAR).use { wake ->
-                                        listen(model, wake, reply)
+                                        wake.setWords(true)
+                                        wake.setEndpointerDelays(3f, 0.42f, 8f)
+                                        KeywordCheck(JarvisModels.directory(this@HandsFreeService)).use { keyword ->
+                                            listen(model, wake, reply, keyword)
+                                        }
                                     }
                                 } finally {
                                     reply.release()
@@ -157,10 +159,10 @@ class HandsFreeService : Service() {
 
     private fun unlocked() = power.isInteractive && !lock.isKeyguardLocked && !lock.isDeviceLocked
 
-    private fun ready() = !dictating && !com.phoneuse.app.ReadAloud.speaking.value && !AppGraph.runner.running.value &&
+    private fun ready() = !dictating && !com.phoneuse.app.ReadAloud.microphoneBlocked() && !AppGraph.runner.running.value &&
         unlocked() && audio.mode == AudioManager.MODE_NORMAL
 
-    private suspend fun listen(model: Model, wake: Recognizer, reply: MediaPlayer) {
+    private suspend fun listen(model: Model, wake: Recognizer, reply: MediaPlayer, keyword: KeywordCheck) {
         var retries = 0
         var interrupted = false
         while (currentCoroutineContext().isActive && allowed()) {
@@ -180,7 +182,7 @@ class HandsFreeService : Service() {
                 continue
             }
             try {
-                capture(model, wake, reply)
+                capture(model, wake, reply, keyword)
                 retries = 0
             } catch (busy: IllegalStateException) {
                 if (++retries > 5) throw busy
@@ -190,7 +192,7 @@ class HandsFreeService : Service() {
         }
     }
 
-    private suspend fun capture(model: Model, wake: Recognizer, reply: MediaPlayer) {
+    private suspend fun capture(model: Model, wake: Recognizer, reply: MediaPlayer, keyword: KeywordCheck) {
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minimum = AudioRecord.getMinBufferSize(RATE, channel, encoding)
@@ -205,7 +207,8 @@ class HandsFreeService : Service() {
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 wake.reset()
-                val trigger = JarvisWake()
+                keyword.reset()
+                var trigger = JarvisWake()
                 val window = CommandWindow(conversation != null)
                 val idle = "Listening · say Jarvis"
                 val direct = "Listening for directions · say Stop listening to end"
@@ -217,10 +220,19 @@ class HandsFreeService : Service() {
                     if (frames++ % 20 == 0 && !allowed()) return
                     val n = recorder.read(buffer, 0, buffer.size)
                     check(n > 0)
-                    val end = wake.acceptWaveForm(buffer, n)
-                    val heard = if (end) JSONObject(wake.result).optString("text")
-                        else JSONObject(wake.partialResult).optString("partial")
-                    if (buttonWake.consume(SystemClock.elapsedRealtime()) || trigger.detected(heard, end)) {
+                    val now = SystemClock.elapsedRealtime()
+                    val button = buttonWake.consume(now)
+                    var confirmed = false
+                    if (!button && !window.listening(now)) {
+                        if (keyword.detected(buffer, n)) trigger.keyword(now)
+                        if (wake.acceptWaveForm(buffer, n)) {
+                            val result = JSONObject(wake.result)
+                            val word = result.optJSONArray("result")?.optJSONObject(0)
+                            confirmed = trigger.confirm(result.optString("text"), word?.optDouble("conf") ?: 0.0,
+                                (word?.optDouble("end") ?: 0.0) - (word?.optDouble("start") ?: 0.0), now)
+                        }
+                    }
+                    if (button || confirmed) {
                         // Close capture during playback. The speaker must never become the next instruction.
                         recorder.stop()
                         if (!ready() || !allowed() || session.value !== token) return
@@ -237,6 +249,8 @@ class HandsFreeService : Service() {
                         if (!ready() || !allowed() || session.value !== token) return
                         decoder.reset()
                         wake.reset()
+                        keyword.reset()
+                        trigger = JarvisWake()
                         recorder.startRecording()
                         check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                         window.afterReply(SystemClock.elapsedRealtime())
@@ -244,7 +258,6 @@ class HandsFreeService : Service() {
                         status(if (conversation == null) "Listening for your command" else direct)
                         continue
                     }
-                    val now = SystemClock.elapsedRealtime()
                     if (!window.listening(now)) {
                         if (accepting) {
                             decoder.reset()
@@ -276,24 +289,4 @@ class HandsFreeService : Service() {
         }
     }
 
-    // Install atomically so a stopped first launch can safely be retried.
-    private suspend fun modelPath(): String {
-        val target = File(noBackupFilesDir, MODEL)
-        if (target.isDirectory) return target.path
-        val temp = File(noBackupFilesDir, "$MODEL.partial")
-        temp.deleteRecursively()
-        ZipInputStream(assets.open("$MODEL.zip")).use { zip ->
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val entry = zip.nextEntry ?: break
-                if (entry.isDirectory) continue
-                val file = File(temp, entry.name.removePrefix("$MODEL/"))
-                check(file.canonicalPath.startsWith(temp.canonicalPath + File.separator))
-                file.parentFile?.mkdirs()
-                file.outputStream().use { zip.copyTo(it) }
-            }
-        }
-        check(temp.renameTo(target))
-        return target.path
-    }
 }

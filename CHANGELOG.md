@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.15]
+
+- Reduced accidental wake-ups. Both a dedicated keyword detector and a final, high-confidence “Jarvis” transcript must agree. Say Jarvis on its own and wait for the reply.
+- The wake response and English answers use the same offline British male voice. Choose English and enable Read answers aloud in Display and voice. The extra speech models increase download size.
+- Microphone input pauses through reply preparation and playback, with a short delay to avoid echoes. The assistant button and automatic follow-ups still work without the wake word. Turn off Keep listening after tasks to require a new wake for each task.
+- Signed with the same key as v0.0.14.
+
 ## [0.0.14]
 
 - Jarvis and automatic follow-ups are now the default voice setup. Enable Accessibility, approve the one-time setup, and allow microphone and notifications.
