@@ -140,6 +140,9 @@ object ModelProviders {
             }
         }
 
+    suspend fun listModels(mode: AuthMode, auth: com.phoneuse.model.ModelAuth, http: okhttp3.OkHttpClient): List<String> =
+        ChatCompletionsClient.listModels(endpoint(mode)!!, auth, http).filter(::chatCapable)
+
     /** Model ids a provider's list holds that cannot drive the agent (embeddings, image and speech models). */
     fun chatCapable(id: String): Boolean {
         val lower = id.lowercase()

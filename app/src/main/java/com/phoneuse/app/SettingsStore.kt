@@ -220,6 +220,7 @@ class SettingsStore internal constructor(
     /** Settings "답 소리 내어 읽기": replies are read aloud when a run ends; off by default. */
     val readAloud: Flow<Boolean> = store.data.map { it[READ_ALOUD] ?: false }
     val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.ALL) }
+    val geminiUseOAuth: Flow<Boolean> = store.data.map { it[GEMINI_USE_OAUTH] ?: false }
 
     val notificationsAsked: Flow<Boolean> = store.data.map { it[NOTIF_ASKED] ?: false }
 
@@ -438,6 +439,10 @@ class SettingsStore internal constructor(
         store.edit { it[SCREEN_CONTENT] = v.name }
     }
 
+    suspend fun setGeminiUseOAuth(v: Boolean) {
+        store.edit { it[GEMINI_USE_OAUTH] = v }
+    }
+
     // Keystore AES-GCM is a Binder call (keystore2 / StrongBox): never on the caller's thread, which may be Main.
     private suspend fun openSecret(sealed: String): String? = withContext(Dispatchers.IO) { secrets.open(sealed) }
 
@@ -471,6 +476,7 @@ class SettingsStore internal constructor(
         /** The one client id per install of earlier builds; becomes a registration when next read. */
         const val KEY_PLAN_CLIENT = "chatgpt_plan_client"
         const val KEY_PLAN_HOST = "chatgpt_plan_host"
+        const val KEY_GEMINI_OAUTH = "gemini_oauth"
 
         private val LEGACY_API_KEY = stringPreferencesKey("api_key")
         /** The older ChatGPT sign-in's tokens; see [dropRetiredSecrets]. */
@@ -523,6 +529,7 @@ class SettingsStore internal constructor(
         private val DICTATION_WAIT_SECONDS = intPreferencesKey("dictation_wait_seconds")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
+        private val GEMINI_USE_OAUTH = booleanPreferencesKey("gemini_use_oauth")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =
             name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default

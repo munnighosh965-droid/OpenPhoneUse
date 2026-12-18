@@ -39,12 +39,20 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class ChatCompletionsClient(
     private val endpoint: Endpoint,
-    private val apiKey: String,
+    private val auth: ModelAuth,
     private val options: ModelOptions,
     private val http: OkHttpClient,
     /** The conversation's `x-opencode-session`; null = not an OpenCode gateway, or no id to send. */
     private val session: String? = OpenCodeGateway.sessionId(endpoint.baseUrl, options.promptCacheKey),
 ) : ModelClient {
+
+    constructor(
+        endpoint: Endpoint,
+        apiKey: String,
+        options: ModelOptions,
+        http: OkHttpClient,
+        session: String? = OpenCodeGateway.sessionId(endpoint.baseUrl, options.promptCacheKey),
+    ) : this(endpoint, staticAuth(endpoint, apiKey), options, http, session)
 
     /** [baseUrl] ends with a slash; `chat/completions` and `models` are relative to it. */
     data class Endpoint(val baseUrl: String, val unauthorizedMessage: String)
@@ -198,11 +206,12 @@ class ChatCompletionsClient(
             message.contains("unsupported thinking", ignoreCase = true)
         )
 
-    private suspend fun send(body: String, onTextDelta: (String) -> Unit): ModelTurn {
+    private suspend fun send(body: String, onTextDelta: (String) -> Unit, retried: Boolean = false): ModelTurn {
+        val headers = auth.headers()
         val request = Request.Builder()
             .url(endpoint.baseUrl + "chat/completions")
             .apply {
-                if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
+                for ((k, v) in headers) header(k, v)
                 // Without it OpenCode's gateways refuse the request (400), whatever the key or the model.
                 session?.let { header("x-opencode-session", it) }
             }
@@ -211,20 +220,25 @@ class ChatCompletionsClient(
         try {
             return withContext(Dispatchers.IO) { cancellable(request, onTextDelta) }
         } catch (e: ModelException) {
-            if (e.status == 401 || e.status == 403) throw ModelException(e.status, keyRefused(e.status, e.message))
+            if (e.status == 401 && !retried && auth.onUnauthorized(headers)) {
+                return send(body, onTextDelta, retried = true)
+            }
+            if (e.status == 401 || e.status == 403) {
+                throw ModelException(e.status, keyRefused(e.status, e.message, headers), retryable = false)
+            }
             throw e
         }
     }
 
     /**
      * The key message with the provider's own reason, so a rejected key and a missing one read differently (#45).
-     * The key itself is masked out of the reason, and a request that carried no key says so.
+     * The key/token itself is masked out of the reason, and a request that carried no credential says so.
      */
-    private fun keyRefused(status: Int, reason: String?): String {
-        val key = apiKey.trim()
+    private fun keyRefused(status: Int, reason: String?, sentHeaders: Map<String, String>): String {
+        val key = sentHeaders["Authorization"]?.removePrefix("Bearer ")?.trim().orEmpty()
         val said = reason?.let { if (key.length >= 4) it.replace(key, "***") else it }?.trim().orEmpty()
         val head = if (key.isEmpty()) "HTTP $status, " + tr("no API key was sent", "API 키를 보내지 않았어요") else "HTTP $status"
-        return endpoint.unauthorizedMessage + " (" + head + (if (said.isNotEmpty()) ": $said" else "") + ")"
+        return auth.unauthorizedMessage + " (" + head + (if (said.isNotEmpty()) ": $said" else "") + ")"
     }
 
     private suspend fun cancellable(request: Request, onTextDelta: (String) -> Unit): ModelTurn = coroutineScope {
@@ -380,18 +394,43 @@ class ChatCompletionsClient(
         /** Base URLs that refused stream_options; their requests go without usage in the stream this session. */
         private val noStreamOptions: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+        fun staticAuth(endpoint: Endpoint, apiKey: String): ModelAuth = object : ModelAuth {
+            override val baseUrl: String = endpoint.baseUrl
+            override val unauthorizedMessage: String = endpoint.unauthorizedMessage
+            override suspend fun headers(): Map<String, String> =
+                if (apiKey.isNotBlank()) mapOf("Authorization" to "Bearer $apiKey") else emptyMap()
+            override suspend fun onUnauthorized(): Boolean = false
+        }
+
         /** The ids a [Endpoint] lists at `GET models`, "models/" prefix removed. Blocking. */
-        fun listModels(endpoint: Endpoint, apiKey: String, http: OkHttpClient): List<String> {
+        fun listModels(endpoint: Endpoint, apiKey: String, http: OkHttpClient): List<String> =
+            fetchModels(endpoint.baseUrl, endpoint.unauthorizedMessage, if (apiKey.isNotBlank()) mapOf("Authorization" to "Bearer $apiKey") else emptyMap(), http)
+
+        suspend fun listModels(endpoint: Endpoint, auth: ModelAuth, http: OkHttpClient): List<String> {
+            val headers = auth.headers()
+            return try {
+                withContext(Dispatchers.IO) { fetchModels(endpoint.baseUrl, auth.unauthorizedMessage, headers, http) }
+            } catch (e: ModelException) {
+                if (e.status == 401 && auth.onUnauthorized(headers)) {
+                    val refreshed = auth.headers()
+                    withContext(Dispatchers.IO) { fetchModels(endpoint.baseUrl, auth.unauthorizedMessage, refreshed, http) }
+                } else {
+                    throw e
+                }
+            }
+        }
+
+        private fun fetchModels(baseUrl: String, unauthorizedMessage: String, headers: Map<String, String>, http: OkHttpClient): List<String> {
             val request = Request.Builder()
-                .url(endpoint.baseUrl + "models")
-                .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+                .url(baseUrl + "models")
+                .apply { for ((k, v) in headers) header(k, v) }
                 .get()
                 .build()
             try {
                 http.newCall(request).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        if (response.code == 401 || response.code == 403) throw ModelException(response.code, endpoint.unauthorizedMessage)
+                        if (response.code == 401 || response.code == 403) throw ModelException(response.code, unauthorizedMessage)
                         throw ModelException(response.code, body.take(ERROR_BODY_LIMIT))
                     }
                     val data = Json.parseToJsonElement(body).jsonObject["data"] as? JsonArray ?: return emptyList()

@@ -118,14 +118,24 @@ data class AccountInfo(
     val compatibleBaseUrl: String = "",
     /** A model is chosen (or the server's one listed model is used); a compatible server has no default. */
     val hasModel: Boolean = true,
+    val geminiUseOAuth: Boolean = false,
+    val geminiSignedIn: Boolean = false,
+    val geminiEmail: String? = null,
+    val geminiClientId: String = "",
+    val geminiProjectId: String = "",
 ) {
     /** The drawer's line under 설정. */
     val summary: String
         get() = when (mode) {
             AuthMode.CHATGPT -> if (chatGptSignedIn) tr("Signed in to ChatGPT", "ChatGPT 로그인됨") + (email?.let { " · $it" } ?: "") else tr("Sign-in needed", "로그인이 필요해요")
             AuthMode.API_KEY -> if (hasApiKey) tr("Using API key", "API 키 사용 중") else tr("Enter an API key", "API 키를 넣어 주세요")
-            AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> ModelProviders.label(mode) + " · " +
+            AuthMode.CLAUDE, AuthMode.GROK -> ModelProviders.label(mode) + " · " +
                 if (hasApiKey) tr("Using API key", "API 키 사용 중") else tr("Enter an API key", "API 키를 넣어 주세요")
+            AuthMode.GEMINI -> ModelProviders.label(mode) + " · " + when {
+                geminiUseOAuth -> if (geminiSignedIn) tr("Signed in", "로그인됨") + (geminiEmail?.let { " · $it" } ?: "") else tr("Sign-in needed", "로그인이 필요해요")
+                hasApiKey -> tr("Using API key", "API 키 사용 중")
+                else -> tr("Enter an API key", "API 키를 넣어 주세요")
+            }
             AuthMode.COMPATIBLE -> ModelProviders.label(mode) + " · " + when {
                 compatibleBaseUrl.isBlank() -> tr("Enter the server address", "서버 주소를 넣어 주세요")
                 !hasModel -> tr("Choose a model", "모델을 골라 주세요")
@@ -865,50 +875,274 @@ private fun AccountCard(
                 error?.let { Text(it, fontSize = 12.5.sp, color = c.danger) }
             }
             AuthMode.COMPATIBLE -> CompatibleServerFields(settings, account, scope, onAccountChanged)
-            AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val title = if (account.mode == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(account.mode) + tr(" API key", " API 키")
-                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    Text(tr("The key is stored encrypted on this device.", "키는 기기 안에 암호화해서 저장해요."), fontSize = 12.5.sp, color = c.textSub)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val fieldShape = RoundedCornerShape(14.dp)
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(fieldShape)
-                            .border(1.dp, c.inputBorder, fieldShape)
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (keyText.isEmpty()) Text(ModelProviders.keyHint(account.mode), fontSize = 15.sp, color = c.textSub)
-                        BasicTextField(
-                            keyText,
-                            { keyText = it; keySaved = false },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = c.text),
-                            cursorBrush = SolidColor(c.accent),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+            AuthMode.GEMINI -> {
+                Segmented(
+                    listOf(true to tr("Google account", "Google 계정"), false to tr("API key", "API 키")),
+                    account.geminiUseOAuth,
+                ) { useOAuth ->
+                    scope.launch {
+                        settings.setGeminiUseOAuth(useOAuth)
+                        onAccountChanged()
                     }
-                    PuButton(if (keySaved) tr("Saved", "저장됨") else tr("Save", "저장"), {
-                        scope.launch {
-                            val entered = keyText.trim()
-                            settings.setProviderKey(account.mode, entered)
-                            keySaved = settings.providerKey(account.mode).first() == entered && keyText.trim() == entered
-                            if (!keySaved) android.widget.Toast.makeText(context,
-                                tr("Could not verify the saved key", "저장한 키를 확인하지 못했어요"), android.widget.Toast.LENGTH_SHORT).show()
-                            onAccountChanged()
-                        }
-                    }, height = 44.dp, radius = 12.dp, fontSize = 14)
                 }
+                if (account.geminiUseOAuth) {
+                    GeminiGoogleFields(settings, http, account, scope, onAccountChanged)
+                } else {
+                    ProviderKeyFields(settings, account.mode, keyText, { keyText = it; keySaved = false }, keySaved, { keySaved = it }, scope, onAccountChanged)
+                }
+            }
+            AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK -> {
+                ProviderKeyFields(settings, account.mode, keyText, { keyText = it; keySaved = false }, keySaved, { keySaved = it }, scope, onAccountChanged)
             }
         }
         // Board Settings: the way to the Usage screen.
         UsageSummary(onOpenUsage)
+    }
+}
+
+@Composable
+private fun ProviderKeyFields(
+    settings: SettingsStore,
+    mode: AuthMode,
+    keyText: String,
+    onKeyChange: (String) -> Unit,
+    keySaved: Boolean,
+    onSavedChange: (Boolean) -> Unit,
+    scope: CoroutineScope,
+    onAccountChanged: () -> Unit,
+) {
+    val c = pu
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val title = if (mode == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(mode) + tr(" API key", " API 키")
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+        Text(tr("The key is stored encrypted on this device.", "키는 기기 안에 암호화해서 저장해요."), fontSize = 12.5.sp, color = c.textSub)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val fieldShape = RoundedCornerShape(14.dp)
+        Box(
+            Modifier
+                .weight(1f)
+                .height(44.dp)
+                .clip(fieldShape)
+                .border(1.dp, c.inputBorder, fieldShape)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (keyText.isEmpty()) Text(ModelProviders.keyHint(mode), fontSize = 15.sp, color = c.textSub)
+            BasicTextField(
+                keyText,
+                onKeyChange,
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                textStyle = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, color = c.text),
+                cursorBrush = SolidColor(c.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        PuButton(if (keySaved) tr("Saved", "저장됨") else tr("Save", "저장"), {
+            scope.launch {
+                val entered = keyText.trim()
+                settings.setProviderKey(mode, entered)
+                val ok = settings.providerKey(mode).first() == entered && keyText.trim() == entered
+                onSavedChange(ok)
+                if (!ok) Toast.makeText(context, tr("Could not verify the saved key", "저장한 키를 확인하지 못했어요"), Toast.LENGTH_SHORT).show()
+                onAccountChanged()
+            }
+        }, height = 44.dp, radius = 12.dp, fontSize = 14)
+    }
+}
+
+@Composable
+private fun GeminiGoogleFields(
+    settings: SettingsStore,
+    http: OkHttpClient,
+    account: AccountInfo,
+    scope: CoroutineScope,
+    onAccountChanged: () -> Unit,
+) {
+    val c = pu
+    val context = LocalContext.current
+    val store = remember(settings) { com.phoneuse.auth.SettingsGeminiOAuthStore(settings) }
+    var clientId by remember(account.geminiClientId) { mutableStateOf(account.geminiClientId) }
+    var clientSecret by remember { mutableStateOf("") }
+    var projectId by remember(account.geminiProjectId) { mutableStateOf(account.geminiProjectId) }
+    var showGuide by remember { mutableStateOf(false) }
+    var loginJob by remember { mutableStateOf<Job?>(null) }
+    var signingOut by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val startSignIn = {
+        error = null
+        loginJob = scope.launch {
+            try {
+                com.phoneuse.auth.GeminiAuth(store, http).signIn(
+                    clientId = clientId,
+                    clientSecret = clientSecret.ifBlank { null },
+                    projectId = projectId.ifBlank { null },
+                ) { url ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: ActivityNotFoundException) {
+                        throw com.phoneuse.auth.AuthException(tr("Couldn't open the browser", "브라우저를 열 수 없어요"))
+                    }
+                }
+                if (account.geminiSignedIn) com.phoneuse.app.AppGraph.runner.stop()
+                onAccountChanged()
+                Toast.makeText(context, tr("Signed in", "로그인했어요"), Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: com.phoneuse.auth.AuthException) {
+                error = e.message ?: tr("Couldn't sign in. Please try again.", "로그인하지 못했어요. 다시 시도해 주세요.")
+            } catch (_: Exception) {
+                error = tr("Couldn't sign in. Please try again.", "로그인하지 못했어요. 다시 시도해 주세요.")
+            } finally {
+                loginJob = null
+            }
+        }
+    }
+
+    if (loginJob != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = c.text, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                tr("Approve in your browser, then return here.", "브라우저에서 승인 후 앱으로 돌아오세요."),
+                Modifier.weight(1f),
+                fontSize = 14.sp,
+                color = c.text2,
+            )
+            PuButton(tr("Cancel", "취소"), { loginJob?.cancel() }, kind = ButtonKind.OUTLINE, height = 40.dp, radius = 12.dp, fontSize = 14)
+        }
+    } else if (account.geminiSignedIn) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("Gemini · Google account", "Gemini · Google 계정"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+                Text(account.geminiEmail ?: tr("Signed in", "로그인됨"), fontSize = 12.5.sp, color = c.textSub)
+                if (account.geminiProjectId.isNotBlank()) {
+                    Text(tr("Project: ", "프로젝트: ") + account.geminiProjectId, fontSize = 12.5.sp, color = c.textSub)
+                }
+                Text(
+                    tr("Use a different account", "다른 계정 사용"),
+                    Modifier
+                        .clickable(enabled = !signingOut, role = Role.Button) {
+                            com.phoneuse.app.AppGraph.runner.stop()
+                            startSignIn()
+                        }
+                        .padding(vertical = 6.dp),
+                    fontSize = 12.5.sp,
+                    color = c.textSub,
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                )
+            }
+            PuButton(
+                tr("Sign out", "로그아웃"),
+                {
+                    signingOut = true
+                    scope.launch(NonCancellable) {
+                        com.phoneuse.app.AppGraph.runner.stop()
+                        val confirmed = com.phoneuse.auth.GeminiAuth(store, http).signOut()
+                        signingOut = false
+                        onAccountChanged()
+                        if (!confirmed) {
+                            error = tr(
+                                "Signed out on this phone, but Google didn't confirm revocation.",
+                                "이 폰에서는 로그아웃했지만 Google에서 토큰 취소를 확인하지 못했어요.",
+                            )
+                        }
+                    }
+                },
+                kind = ButtonKind.OUTLINE,
+                height = 40.dp,
+                radius = 12.dp,
+                enabled = !signingOut,
+                loading = signingOut,
+                fontSize = 14,
+            )
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(tr("Gemini · Google account", "Gemini · Google 계정"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+            Text(
+                tr(
+                    "Sign in with your Google Cloud Desktop OAuth client to call Gemini with your Google Cloud / AI Studio quota.",
+                    "Google Cloud 데스크톱 OAuth 클라이언트로 로그인해 Google Cloud / AI Studio 할당량으로 Gemini를 사용해요.",
+                ),
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = c.textSub,
+            )
+        }
+        Text(
+            if (showGuide) tr("Hide setup steps", "설정 안내 숨기기") else tr("How to get a Google OAuth Client ID", "Google OAuth 클라이언트 ID 발급 안내"),
+            Modifier.clickable(role = Role.Button) { showGuide = !showGuide }.padding(vertical = 2.dp),
+            fontSize = 12.5.sp,
+            color = c.accentText,
+        )
+        if (showGuide) {
+            Text(
+                com.phoneuse.auth.GeminiOAuth.GUIDE,
+                Modifier.clip(RoundedCornerShape(10.dp)).background(c.sunken).padding(horizontal = 10.dp, vertical = 8.dp),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = c.text2,
+            )
+        }
+        GeminiOAuthField(clientId, { clientId = it.trim(); error = null }, tr("Client ID (…apps.googleusercontent.com)", "클라이언트 ID (…apps.googleusercontent.com)"))
+        GeminiOAuthField(
+            clientSecret,
+            { clientSecret = it.trim(); error = null },
+            if (account.geminiClientId == clientId && account.geminiClientId.isNotBlank()) {
+                tr("Client secret (optional to keep saved)", "클라이언트 보안 비밀번호 (기존 값 유지 시 비워 두기)")
+            } else {
+                tr("Client secret (if issued)", "클라이언트 보안 비밀번호 (있는 경우)")
+            },
+            secret = true,
+        )
+        GeminiOAuthField(projectId, { projectId = it.trim(); error = null }, tr("Google Cloud Project ID (optional)", "Google Cloud 프로젝트 ID (선택)"))
+        PuButton(
+            tr("Sign in with Google", "Google로 로그인"),
+            startSignIn,
+            Modifier.fillMaxWidth(),
+            enabled = com.phoneuse.auth.GeminiOAuth.looksLikeClientId(clientId),
+        )
+    }
+    error?.let { Text(it, fontSize = 12.5.sp, color = c.danger) }
+}
+
+@Composable
+private fun GeminiOAuthField(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    secret: Boolean = false,
+) {
+    val c = pu
+    val fieldShape = RoundedCornerShape(14.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(fieldShape)
+            .border(1.dp, c.inputBorder, fieldShape)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicTextField(
+            value,
+            onChange,
+            singleLine = true,
+            visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
+                autoCorrectEnabled = false,
+            ),
+            textStyle = TextStyle(fontFamily = PlexSans, fontSize = 14.5.sp, color = c.text),
+            cursorBrush = SolidColor(c.accent),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

@@ -1,6 +1,7 @@
 package com.phoneuse.app
 
 import com.phoneuse.auth.ApiKeyAuth
+import com.phoneuse.auth.SettingsGeminiOAuthStore
 import com.phoneuse.auth.SettingsPlanStore
 import com.phoneuse.model.ChatCompletionsClient
 import com.phoneuse.model.ClaudeClient
@@ -38,24 +39,45 @@ sealed interface ModelBackend {
             ClaudeClient(ClaudeClient.sdkClient(apiKey), options.copy(fast = false))
     }
 
-    class Chat(override val mode: AuthMode, private val endpoint: ChatCompletionsClient.Endpoint, private val apiKey: String) : ModelBackend {
+    class Chat(
+        override val mode: AuthMode,
+        private val endpoint: ChatCompletionsClient.Endpoint,
+        private val auth: ModelAuth,
+    ) : ModelBackend {
+        constructor(mode: AuthMode, endpoint: ChatCompletionsClient.Endpoint, apiKey: String) :
+            this(mode, endpoint, ChatCompletionsClient.staticAuth(endpoint, apiKey))
+
         override val lightModel: String? get() = null
 
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
-            ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http)
+            ChatCompletionsClient(endpoint, auth, options.copy(fast = false, webSearch = false), http)
     }
 }
 
 /**
  * The provider and sign-in these settings choose, or null when it has nothing configured (signed out, no key).
- * [planAuth] is the caller's one plan sign-in.
+ * [planAuth] is the caller's one ChatGPT plan sign-in; [geminiAuth] handles Gemini's Google OAuth sign-in.
  */
-internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth): ModelBackend? = when (val mode = authMode.first()) {
+internal suspend fun SettingsStore.chosenBackend(
+    planAuth: ModelAuth,
+    geminiAuth: ModelAuth? = null,
+): ModelBackend? = when (val mode = authMode.first()) {
     AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first()) else null
     AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first()) }
     AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first()) }
-    AuthMode.GROK, AuthMode.GEMINI -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
+    AuthMode.GROK -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
         ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, key)
+    }
+    AuthMode.GEMINI -> if (geminiUseOAuth.first()) {
+        if (geminiAuth != null && SettingsGeminiOAuthStore(this).load()?.signedIn == true) {
+            ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, geminiAuth)
+        } else {
+            null
+        }
+    } else {
+        providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
+            ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, key)
+        }
     }
     // A local server may take no key; a server and a model are what it needs.
     AuthMode.COMPATIBLE -> compatibleCredentials().takeIf { it.first.isNotBlank() && model.first().isNotBlank() }?.let { (base, key) ->

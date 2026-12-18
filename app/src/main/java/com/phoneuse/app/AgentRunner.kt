@@ -862,8 +862,12 @@ class AgentRunner(
         })
     }
 
+    private val geminiAuth by lazy {
+        com.phoneuse.auth.GeminiAuth(com.phoneuse.auth.SettingsGeminiOAuthStore(settings), http)
+    }
+
     /** The provider and sign-in the settings choose, or null when it has nothing configured (signed out, no key). */
-    internal suspend fun resolveBackend(): ModelBackend? = settings.chosenBackend(planAuth)
+    internal suspend fun resolveBackend(): ModelBackend? = settings.chosenBackend(planAuth, geminiAuth)
 
     /** Whether automatic requests stay off the server for now, after the plan's usage limit. */
     internal suspend fun planPaused(): Boolean =

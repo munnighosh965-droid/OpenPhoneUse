@@ -302,4 +302,34 @@ class ChatCompletionsClientTest {
         assertFalse(text, text.contains("encrypted_content"))
         assertNull((Json.parseToJsonElement(text) as JsonObject)["reasoning"])
     }
+
+    @Test fun modelAuthRefreshesOnceOn401AndForwardsProjectHeader() = runBlocking {
+        var token = "expired-token"
+        val auth = object : ModelAuth {
+            override val baseUrl = endpoint().baseUrl
+            override val unauthorizedMessage = "sign in again"
+            override suspend fun headers() = mapOf("Authorization" to "Bearer $token", "x-goog-user-project" to "proj-1")
+            override suspend fun onUnauthorized(): Boolean {
+                token = "fresh-token"
+                return true
+            }
+        }
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"message":"expired"}}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"hello"},"finish_reason":"stop"}]}"""))
+        val turn = ChatCompletionsClient(endpoint(), auth, ModelOptions("gemini-test", fast = false, effort = "low"), http)
+            .next("be helpful", listOf(InputItem.UserText("hi")), emptyList()) {}
+        assertEquals("hello", turn.text)
+
+        val first = server.takeRequest()
+        assertEquals("Bearer expired-token", first.getHeader("Authorization"))
+        assertEquals("proj-1", first.getHeader("x-goog-user-project"))
+        val second = server.takeRequest()
+        assertEquals("Bearer fresh-token", second.getHeader("Authorization"))
+        assertEquals("proj-1", second.getHeader("x-goog-user-project"))
+
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"message":"expired"}}"""))
+        server.enqueue(MockResponse().setBody("""{"data":[{"id":"models/gemini-2.5-flash"}]}"""))
+        token = "stale-again"
+        assertEquals(listOf("gemini-2.5-flash"), ChatCompletionsClient.listModels(endpoint(), auth, http))
+    }
 }

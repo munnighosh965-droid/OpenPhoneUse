@@ -4,6 +4,12 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.18]
+
+- Added official Google Cloud OAuth 2.0 sign-in under **Settings → Account → Gemini** (`Google account` tab), alongside the existing Gemini API key option.
+- Uses PKCE browser loopback sign-in with your Google Cloud Desktop OAuth Client ID, Client secret, and optional Google Cloud Project ID (`x-goog-user-project`), with encrypted token storage, automatic token refresh, HTTP 401 retry, model list loading, and token revocation on sign-out.
+- Signed with the same key as v0.0.17.
+
 ## [0.0.17]
 
 - Removed the large running “Thinking” panel, screen-touch lock, and orange screen border while tasks run. Only a compact Stop pill stays on screen, and approval, question, or handoff cards appear when needed.

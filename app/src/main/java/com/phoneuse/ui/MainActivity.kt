@@ -280,6 +280,8 @@ private data class OpenRequest(val id: Long, val reveal: Boolean)
 
 internal suspend fun loadAccount(settings: SettingsStore): AccountInfo {
     val plan = com.phoneuse.auth.SettingsPlanStore(settings).load()
+    val gemini = com.phoneuse.auth.SettingsGeminiOAuthStore(settings).load()
+    val geminiUseOAuth = settings.geminiUseOAuth.first()
     val mode = settings.authMode.first()
     return AccountInfo(
         mode = mode,
@@ -289,6 +291,11 @@ internal suspend fun loadAccount(settings: SettingsStore): AccountInfo {
         planEnabled = plan?.canUsePlan == true,
         compatibleBaseUrl = settings.compatibleBaseUrl.first(),
         hasModel = settings.model.first().isNotBlank(),
+        geminiUseOAuth = geminiUseOAuth,
+        geminiSignedIn = gemini?.signedIn == true,
+        geminiEmail = gemini?.email,
+        geminiClientId = gemini?.clientId.orEmpty(),
+        geminiProjectId = gemini?.projectId.orEmpty(),
     )
 }
 
@@ -446,27 +453,41 @@ private fun AppRoot(
             autoSupported = mode != com.phoneuse.app.AuthMode.COMPATIBLE,
         )
         value = base
-        // The plan sign-in lists the account's own models.
-        val key = if (mode == com.phoneuse.app.AuthMode.CHATGPT) {
-            val plan = com.phoneuse.auth.SettingsPlanStore(settings).load() ?: return@produceState
-            value = value.copy(planUsage = plan.canUsePlan)
-            try {
-                com.phoneuse.auth.PlanAuth(com.phoneuse.auth.SettingsPlanStore(settings), com.phoneuse.auth.PlanTokenClient(AppGraph.http))
-                    .headers().getValue("Authorization").removePrefix("Bearer ")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                plan.accessToken
-            }
+        // The plan sign-in lists the account's own models; Gemini Google OAuth uses GeminiAuth.
+        val useGeminiOAuth = mode == com.phoneuse.app.AuthMode.GEMINI && settings.geminiUseOAuth.first()
+        val geminiOAuth = if (useGeminiOAuth) {
+            val store = com.phoneuse.auth.SettingsGeminiOAuthStore(settings)
+            if (store.load()?.signedIn != true) return@produceState
+            com.phoneuse.auth.GeminiAuth(store, AppGraph.http)
         } else {
-            settings.providerKey(mode).first()
+            null
+        }
+        val key = when {
+            geminiOAuth != null -> ""
+            mode == com.phoneuse.app.AuthMode.CHATGPT -> {
+                val plan = com.phoneuse.auth.SettingsPlanStore(settings).load() ?: return@produceState
+                value = value.copy(planUsage = plan.canUsePlan)
+                try {
+                    com.phoneuse.auth.PlanAuth(com.phoneuse.auth.SettingsPlanStore(settings), com.phoneuse.auth.PlanTokenClient(AppGraph.http))
+                        .headers().getValue("Authorization").removePrefix("Bearer ")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    plan.accessToken
+                }
+            }
+            else -> settings.providerKey(mode).first()
         }
         // A compatible server is reached by its address; a local one may take no key.
         val baseUrl = if (mode == com.phoneuse.app.AuthMode.COMPATIBLE) settings.compatibleBaseUrl.first() else ""
-        if (if (mode == com.phoneuse.app.AuthMode.COMPATIBLE) baseUrl.isBlank() else key.isBlank()) return@produceState
+        if (geminiOAuth == null && if (mode == com.phoneuse.app.AuthMode.COMPATIBLE) baseUrl.isBlank() else key.isBlank()) return@produceState
         val shown = value
         value = try {
-            val listed = ModelProviders.listModels(mode, key, AppGraph.http, baseUrl)
+            val listed = if (geminiOAuth != null) {
+                ModelProviders.listModels(mode, geminiOAuth, AppGraph.http)
+            } else {
+                ModelProviders.listModels(mode, key, AppGraph.http, baseUrl)
+            }
             // A newer model of the default's family becomes the default, unless one was picked.
             settings.rememberListedModels(mode, listed)
             shown.copy(listed = listed, defaultModel = ModelProviders.upgrades(mode, listed).first ?: shown.defaultModel)
