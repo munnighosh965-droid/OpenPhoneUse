@@ -879,12 +879,13 @@ private fun AccountCard(
                 Segmented(
                     listOf(true to tr("Google account", "Google 계정"), false to tr("API key", "API 키")),
                     account.geminiUseOAuth,
-                ) { useOAuth ->
-                    scope.launch {
-                        settings.setGeminiUseOAuth(useOAuth)
-                        onAccountChanged()
-                    }
-                }
+                    { useOAuth ->
+                        scope.launch {
+                            settings.setGeminiUseOAuth(useOAuth)
+                            onAccountChanged()
+                        }
+                    },
+                )
                 if (account.geminiUseOAuth) {
                     GeminiGoogleFields(settings, http, account, scope, onAccountChanged)
                 } else {
