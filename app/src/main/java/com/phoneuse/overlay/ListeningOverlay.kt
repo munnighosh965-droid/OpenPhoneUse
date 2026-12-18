@@ -35,9 +35,7 @@ internal class ListeningOverlay(private val service: PhoneUseAccessibilityServic
 
     fun show(next: ListeningMode) {
         if (next == mode && current != null) return
-        if (next != ListeningMode.COMMAND || mode != ListeningMode.REPLY) {
-            compact = next == ListeningMode.FOLLOW_UP
-        }
+        compact = next == ListeningMode.FOLLOW_UP
         mode = next
         layout()
     }

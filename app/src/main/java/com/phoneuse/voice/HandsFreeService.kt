@@ -8,7 +8,6 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
@@ -116,17 +115,12 @@ class HandsFreeService : Service() {
                     withContext(Dispatchers.IO) {
                         microphone.withLock {
                             Model(JarvisModels.directory(this@HandsFreeService, MODEL).path).use { model ->
-                                val reply = checkNotNull(MediaPlayer.create(this@HandsFreeService, R.raw.yes_sir))
-                                try {
-                                    Recognizer(model, RATE.toFloat(), WAKE_GRAMMAR).use { wake ->
-                                        wake.setWords(true)
-                                        wake.setEndpointerDelays(3f, 0.42f, 8f)
-                                        KeywordCheck(JarvisModels.directory(this@HandsFreeService)).use { keyword ->
-                                            listen(model, wake, reply, keyword)
-                                        }
+                                Recognizer(model, RATE.toFloat(), WAKE_GRAMMAR).use { wake ->
+                                    wake.setWords(true)
+                                    wake.setEndpointerDelays(3f, 0.42f, 8f)
+                                    KeywordCheck(JarvisModels.directory(this@HandsFreeService)).use { keyword ->
+                                        listen(model, wake, keyword)
                                     }
-                                } finally {
-                                    reply.release()
                                 }
                             }
                         }
@@ -203,7 +197,7 @@ class HandsFreeService : Service() {
         !com.phoneuse.app.ReadAloud.microphoneBlocked() && !AppGraph.runner.running.value &&
         unlocked() && audio.mode == AudioManager.MODE_NORMAL
 
-    private suspend fun listen(model: Model, wake: Recognizer, reply: MediaPlayer, keyword: KeywordCheck) {
+    private suspend fun listen(model: Model, wake: Recognizer, keyword: KeywordCheck) {
         var retries = 0
         var interrupted = false
         var promptedFollowUp = false
@@ -248,10 +242,13 @@ class HandsFreeService : Service() {
                     if (!ready() || !allowed() || session.value !== token) continue
                 }
 
-                when (val signal = awaitWakeOrStandby(model, wake, keyword, token, conversation)) {
+                val signal = if (buttonWake.consume(SystemClock.elapsedRealtime())) {
+                    WakeSignal.WAKE
+                } else {
+                    awaitWakeOrStandby(model, wake, keyword, token, conversation)
+                }
+                when (signal) {
                     WakeSignal.WAKE -> {
-                        if (!ready() || !allowed() || session.value !== token) continue
-                        playReply(reply)
                         if (!ready() || !allowed() || session.value !== token) continue
                         val mode = if (conversation == null) ListeningMode.COMMAND else ListeningMode.FOLLOW_UP
                         ListeningState.show(mode)
@@ -360,23 +357,6 @@ class HandsFreeService : Service() {
             recorder.release()
             if (!ListeningState.muted && conversation == null) ListeningState.show(ListeningMode.HIDDEN)
         }
-    }
-
-    private suspend fun playReply(reply: MediaPlayer) {
-        ListeningState.show(ListeningMode.REPLY)
-        runCatching { reply.seekTo(0) }
-        reply.start()
-        status("Yes, sir · listening after the reply")
-        try {
-            while (reply.isPlaying) delay(15)
-        } finally {
-            if (reply.isPlaying) {
-                reply.pause()
-                reply.seekTo(0)
-            }
-        }
-        // Let the speaker tail decay so the microphone does not capture "Yes, sir".
-        delay(80)
     }
 
     private suspend fun capturePlatformCommand(

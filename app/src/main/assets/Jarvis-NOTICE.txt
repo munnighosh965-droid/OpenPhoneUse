@@ -8,7 +8,7 @@ The packaged int8 encoder, decoder and joiner were renamed. jarvis.txt is the ap
 UK English voice: Piper northern_english_male medium, converted and quantized by sherpa-onnx. Includes data from OpenSLR 83, UK and Ireland English dialects, Google. CC BY-SA 4.0. See CC-BY-SA-4.0.txt, the model card and https://www.openslr.org/83/.
 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-northern_english_male-medium-int8.tar.bz2
 Archive SHA-256 9b2afdc8f35426f6b2739f255e67841679a52b56d19ece874a1eae208cb88ad1
-The packaged model is renamed voice.onnx. The wake acknowledgement was synthesized from this same model.
+The packaged model is renamed voice.onnx.
 
 sherpa-onnx v1.12.36, Apache-2.0. See Apache-2.0.txt.
 https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.36

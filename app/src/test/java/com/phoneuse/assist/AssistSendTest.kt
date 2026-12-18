@@ -154,4 +154,11 @@ class AssistSendTest {
         // An app opened the sheet, not the side button or the assist gesture.
         assertFalse(listensOnOpen(openedBySystem = false))
     }
+
+    @Test
+    fun assistSheetStaysHiddenUntilSuggestOrFallback() {
+        assertFalse(shouldRenderAssistSheet(null))
+        assertFalse(shouldRenderAssistSheet(AssistAction.TYPE))
+        assertTrue(shouldRenderAssistSheet(AssistAction.SUGGEST))
+    }
 }

@@ -6,7 +6,7 @@ import kotlin.math.log10
 import kotlin.math.sqrt
 
 /** The accessibility service observes mode changes. Only the animated orb samples the level. */
-internal enum class ListeningMode { HIDDEN, REPLY, COMMAND, FOLLOW_UP, MUTED }
+internal enum class ListeningMode { HIDDEN, COMMAND, FOLLOW_UP, MUTED }
 
 internal object ListeningState {
     private val current = MutableStateFlow(ListeningMode.HIDDEN)

@@ -338,8 +338,8 @@ fun SettingsScreen(
                 ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT })
                 com.phoneuse.voice.HandsFreeSetting { active, change ->
                     SwitchRow(tr("Always-on mic · Accessibility", "항상 듣기 · 접근성"),
-                        tr("Say “Jarvis” or use the assistant shortcut while unlocked. Wait for “Yes, sir” and give your command. Wake detection stays on device; commands use Android speech recognition with offline fallback. Anyone nearby can trigger actions. Uses extra battery.",
-                            "잠금 해제 중 “Jarvis”라고 말하고 “Yes, sir”가 들리면 명령하세요. 호출어 감지는 기기에서 동작하며 명령은 기기/안드로이드 음성 인식으로 처리됩니다. 주변 사람도 실행할 수 있으며 배터리 사용량이 늘어납니다."), active, onChange = change)
+                        tr("Say “Jarvis” or use the assistant shortcut while unlocked, then give your command once listening starts. Wake detection stays on device; commands use Android speech recognition with offline fallback. Anyone nearby can trigger actions. Uses extra battery.",
+                            "잠금 해제 중 “Jarvis”라고 말하거나 어시스턴트 바로가기를 실행한 뒤 듣기가 시작되면 명령하세요. 호출어 감지는 기기에서 동작하며 명령은 기기/안드로이드 음성 인식으로 처리됩니다. 주변 사람도 실행할 수 있으며 배터리 사용량이 늘어납니다."), active, onChange = change)
                     if (active) {
                         val session by com.phoneuse.voice.HandsFreeService.followUps.collectAsState()
                         SwitchRow(tr("Keep listening after tasks", "작업 후 계속 듣기"),

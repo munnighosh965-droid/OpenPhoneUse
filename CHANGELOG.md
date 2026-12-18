@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.19]
+
+- Removed the split-second assistant sheet/dim flash when waking Jarvis via the Home or side assistant shortcut (`PhoneUseSession` now stays hidden during Jarvis handoff and only renders when falling back to typing or screen suggestions).
+- Removed the spoken “Yes, sir” wake acknowledgment (`R.raw.yes_sir`) and `REPLY` transition so Jarvis starts listening immediately without speaking first or flickering the listening bar.
+- Disabled transition animations on `HandsFreeSetupActivity` and checked pending assistant-button wake directly in `HandsFreeService` before entering standby.
+- Signed with the same key as v0.0.18.
+
 ## [0.0.18]
 
 - Added official Google Cloud OAuth 2.0 sign-in under **Settings → Account → Gemini** (`Google account` tab), alongside the existing Gemini API key option.

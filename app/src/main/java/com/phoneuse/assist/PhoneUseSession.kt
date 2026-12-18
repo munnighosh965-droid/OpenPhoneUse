@@ -7,6 +7,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
@@ -113,6 +115,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
+/** Whether [AssistSheet] should stay invisible until Jarvis handoff vs. sheet fallback is settled. */
+internal fun shouldRenderAssistSheet(action: AssistAction?): Boolean = action == AssistAction.SUGGEST
 /** Process-wide sheet sender; it outlives the session, which ends as soon as the sheet hides. */
 object AssistSession {
     val sender: AssistSender by lazy {
@@ -138,13 +142,16 @@ object AssistSession {
  */
 class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
     private val owner = OverlayLifecycleOwner()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var allowVoiceOnShow = false
 
     override fun onCreate() {
         super.onCreate()
         window?.window?.apply {
             // The session window keeps away from the IME by default; the sheet needs the keyboard.
-            clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            // Scrim dimming is drawn by AssistSheet when visible so Jarvis handoffs never flash a dark frame.
+            clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0f)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             // The sheet pads for the navigation bar itself and leaves the keyboard to the system, which pans the
@@ -153,6 +160,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
             // Padding or fitting the window for the keyboard as well moves the sheet twice.
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
             setDecorFitsSystemWindows(false)
+            setWindowAnimations(0)
         }
     }
 
@@ -188,6 +196,15 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         allowVoiceOnShow = showFlags and (SHOW_SOURCE_APPLICATION or SHOW_SOURCE_ACTIVITY) == 0
+        val action = AppGraph.assistAction.value
+        if (action == AssistAction.TYPE && HandsFreeService.active.value && canWakeJarvis(action)) {
+            // Skip creating a visible session window when the hands-free listener is already running.
+            setUiEnabled(false)
+            allowVoiceOnShow = false
+            HandsFreeService.wakeFromButton()
+            mainHandler.post { finish() }
+            return
+        }
         owner.resume()
     }
 
@@ -200,18 +217,22 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
      * Checked on open and again just before the microphone starts. An unreadable lock state counts as locked, and an
      * unreadable screen state as off.
      */
-    private fun wakeJarvis(action: AssistAction): Boolean {
+    private fun canWakeJarvis(action: AssistAction): Boolean {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
-        if (!shouldOpenJarvis(
+        return shouldOpenJarvis(
             action = action,
             openedBySystem = allowVoiceOnShow,
             canStartTask = AssistSession.currentBlocker() == null,
             keyguardLocked = keyguard?.isKeyguardLocked != false,
             screenOn = power?.isInteractive == true,
             touchExploration = accessibility?.isTouchExplorationEnabled == true,
-        )) return false
+        )
+    }
+
+    private fun wakeJarvis(action: AssistAction): Boolean {
+        if (!canWakeJarvis(action)) return false
         if (HandsFreeService.active.value) {
             hide()
             HandsFreeService.wakeFromButton()
@@ -294,12 +315,14 @@ private fun AssistSheet(
         val result = onSend(text, target, false)
         if (result is SubmitResult.Blocked) notice = result.reason
     }
+    // Keep the window invisible until we know we are not handing off directly to Jarvis.
+    var sheetVisible by remember { mutableStateOf(shouldRenderAssistSheet(AppGraph.assistAction.value)) }
     // Keep the editor usable while reading the saved mode or starting recognition.
     var suggestions by remember { mutableStateOf<AssistSuggestions?>(null) }
     var loadingIdeas by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val action = try {
+        val action = AppGraph.assistAction.value ?: try {
             AppGraph.settings.assistAction.first()
         } catch (e: CancellationException) {
             throw e
@@ -307,17 +330,24 @@ private fun AssistSheet(
             null
         }
         if (action == AssistAction.SUGGEST) {
+            sheetVisible = true
             loadingIdeas = true
             suggestions = loadSuggestions()
             loadingIdeas = false
         } else {
             if (action == AssistAction.TYPE && !inputChosen) {
-                // Wait for the system invocation to own the window. No competing sheet recognizer.
+                if (HandsFreeService.active.value && wakeJarvis(action)) return@LaunchedEffect
+                // Launching HandsFreeSetupActivity needs the system assistant window to own focus first.
                 withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { windowInfo.isWindowFocused }.first { it } }
                 if (!inputChosen && windowInfo.isWindowFocused && wakeJarvis(action)) return@LaunchedEffect
             }
             suggestions = AssistSuggestions.NONE
+            sheetVisible = true
         }
+    }
+    if (!sheetVisible) {
+        Box(Modifier.fillMaxSize())
+        return
     }
     val shown = suggestions?.items.orEmpty()
 

@@ -87,6 +87,27 @@ class HandsFreeSetupActivity : ComponentActivity() {
         } else if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) start()
     }
 
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        disableTransitions()
+    }
+
+    override fun finish() {
+        super.finish()
+        disableTransitions()
+    }
+
+    private fun disableTransitions() {
+        window?.setWindowAnimations(0)
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
     override fun onPostResume() {
         super.onPostResume()
         if (pending || isFinishing) return

@@ -9,7 +9,6 @@ import android.widget.LinearLayout
 import com.phoneuse.voice.ListeningMode
 import com.phoneuse.voice.ListeningState
 import kotlin.math.min
-import kotlin.math.sin
 
 internal class VoiceControl(context: Context, val icon: VoiceButton, private val target: Boolean = false) : View(context) {
     private val art = ListeningArt()
@@ -39,7 +38,6 @@ internal class ListeningOrb(context: Context, private val compact: Boolean, priv
         contentDescription = when {
             compact -> "Jarvis listening. Tap for controls or drag to move."
             mode == ListeningMode.MUTED -> "Microphone muted. Tap to resume."
-            mode == ListeningMode.REPLY -> "Jarvis responding"
             else -> "Jarvis listening. Tap to minimize."
         }
         isFocusable = true
@@ -49,7 +47,7 @@ internal class ListeningOrb(context: Context, private val compact: Boolean, priv
         val time = (SystemClock.uptimeMillis() % 60000L) * .001f
         val phase = time * 1.98f
         val muted = mode == ListeningMode.MUTED
-        val target = if (mode == ListeningMode.REPLY) .75f + .24f * sin(phase * 6) else ListeningState.level
+        val target = ListeningState.level
         energy += (target - energy) * if (target > energy) .56f else .17f
         val w = if (compact) width.toFloat() else width * .933f
         canvas.save()

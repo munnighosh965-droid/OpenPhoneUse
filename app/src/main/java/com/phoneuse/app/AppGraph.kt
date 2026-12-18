@@ -98,6 +98,8 @@ object AppGraph {
         }
         voiceLanguage = settings.voiceLanguage.catch { emit(SettingsStore.DEFAULT_VOICE_LANGUAGE) }
             .stateIn(scope, SharingStarted.Eagerly, null)
+        assistAction = settings.assistAction.catch { emit(SettingsStore.DEFAULT_ASSIST_ACTION) }
+            .stateIn(scope, SharingStarted.Eagerly, null)
         // Settings "조작 속도": every settle of the agent reads it.
         scope.launch {
             settings.controlSpeed.catch { emit(ControlSpeed.NORMAL) }.collect { SettleSpeed.scale = it.waitScale }
@@ -180,6 +182,10 @@ object AppGraph {
 
     /** Settings "음성으로 말하기", read at once by the voice input buttons; null until the settings first load. */
     lateinit var voiceLanguage: StateFlow<VoiceLanguage?>
+        private set
+
+    /** Settings "홈 또는 측면 버튼", read at once so the assistant shortcut never flashes before waking Jarvis. */
+    lateinit var assistAction: StateFlow<AssistAction?>
         private set
 
     private const val THEME_WAIT_MS = 1_500L
