@@ -14,11 +14,6 @@ on:
       - docs/media/**
       - .github/workflows/pages.yml
       - .github/scripts/downloads_badge.py
-  release:
-    types: [published]
-  schedule:
-    # Once a day, so the download count stays current.
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
