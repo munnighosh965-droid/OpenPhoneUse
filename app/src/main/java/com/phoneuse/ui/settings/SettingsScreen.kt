@@ -328,13 +328,13 @@ fun SettingsScreen(
                 ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT })
                 com.phoneuse.voice.HandsFreeSetting { active, change ->
                     SwitchRow(tr("Always-on mic · Accessibility", "항상 듣기 · 접근성"),
-                        tr("Say “OK Computer, open maps” in English while unlocked. Speech stays on device. Commands go to your assistant. Anyone nearby can trigger actions. Uses extra battery.",
-                            "잠금 해제 중 영어로 “OK Computer, open maps”라고 말하세요. 기기에서 음성을 인식하고 명령을 비서에 보냅니다. 주변 사람도 실행할 수 있으며 배터리 사용량이 늘어납니다."), active, onChange = change)
+                        tr("Say “Jarvis” while unlocked. Wait for “Yes, sir” and give your command in English. Speech stays on device. Commands go to your assistant. Anyone nearby can trigger actions. Uses extra battery.",
+                            "잠금 해제 중 “Jarvis”라고 말하고 “Yes, sir”가 들리면 영어로 명령하세요. 기기에서 음성을 인식하고 명령을 비서에 보냅니다. 주변 사람도 실행할 수 있으며 배터리 사용량이 늘어납니다."), active, onChange = change)
                     if (active) {
                         val session by com.phoneuse.voice.HandsFreeService.followUps.collectAsState()
                         SwitchRow(tr("Keep listening after tasks", "작업 후 계속 듣기"),
-                            tr("Say OK Computer once. After each successful task, speak directly in the same chat. Nearby speech can trigger actions. Say “stop listening” to turn off the mic.",
-                                "처음에만 OK Computer라고 말하세요. 작업이 완료되면 같은 대화에서 바로 다음 지시를 말할 수 있습니다. 주변 음성도 명령으로 인식될 수 있습니다. “stop listening”으로 마이크를 끄세요."),
+                            tr("Say Jarvis once. After each successful task, speak directly in the same chat. Nearby speech can trigger actions. Say “stop listening” to turn off the mic.",
+                                "처음에만 Jarvis라고 말하세요. 작업이 완료되면 같은 대화에서 바로 다음 지시를 말할 수 있습니다. 주변 음성도 명령으로 인식될 수 있습니다. “stop listening”으로 마이크를 끄세요."),
                             session != null, onChange = { com.phoneuse.voice.HandsFreeService.keepListening(it) })
                     }
                 }

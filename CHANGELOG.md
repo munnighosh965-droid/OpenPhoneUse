@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.13]
+
+- Enable **Settings → Display and voice → Always-on mic**. Say **“Jarvis”**, wait for **“Yes, sir”**, then give an English command within 12 seconds. The reply uses media volume.
+- The wake word is recognized locally from partial speech. The preloaded voice clip plays offline with microphone capture paused to avoid feedback.
+- **Keep listening after tasks** still lets you give direct follow-ups without repeating the wake word. Nearby voices may trigger commands. Use the notification to stop listening.
+- Signed with the same key as this fork’s v0.0.12.
+
 ## [0.0.12]
 
 - In Settings → Display and voice, enable **Always-on mic** and then **Keep listening after tasks**. Say “OK Computer, open maps” once. When the task finishes, say “zoom in” directly. Continue in the same chat without tapping the mic or repeating the wake phrase.

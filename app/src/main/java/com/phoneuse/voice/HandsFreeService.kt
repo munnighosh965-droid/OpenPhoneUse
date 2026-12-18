@@ -8,6 +8,8 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.MediaPlayer
+import android.os.SystemClock
 import android.os.PowerManager
 import android.widget.Toast
 import com.phoneuse.R
@@ -68,7 +70,7 @@ class HandsFreeService : Service() {
         }
         if (worker != null) return START_NOT_STICKY
         try {
-            notices.createNotificationChannel(NotificationChannel(CHANNEL, "OK Computer", NotificationManager.IMPORTANCE_LOW))
+            notices.createNotificationChannel(NotificationChannel(CHANNEL, "Jarvis", NotificationManager.IMPORTANCE_LOW))
             check(allowed())
             status("Preparing offline speech…")
             enabled.value = true
@@ -77,30 +79,13 @@ class HandsFreeService : Service() {
                     withContext(Dispatchers.IO) {
                         microphone.withLock {
                             Model(modelPath()).use { model ->
-                                var retries = 0
-                                var interrupted = false
-                                while (isActive && allowed()) {
-                                    if (!unlocked() || audio.mode != AudioManager.MODE_NORMAL) {
-                                        if (!interrupted) session.value?.let { session.compareAndSet(it, VoiceTurns.Session()) }
-                                        interrupted = true
-                                        status("Paused · unlock and say OK Computer again")
-                                        delay(500)
-                                        continue
+                                val reply = checkNotNull(MediaPlayer.create(this@HandsFreeService, R.raw.yes_sir))
+                                try {
+                                    Recognizer(model, RATE.toFloat(), WAKE_GRAMMAR).use { wake ->
+                                        listen(model, wake, reply)
                                     }
-                                    interrupted = false
-                                    if (!ready()) {
-                                        status("Paused · listening resumes automatically")
-                                        delay(150)
-                                        continue
-                                    }
-                                    try {
-                                        capture(model)
-                                        retries = 0
-                                    } catch (busy: IllegalStateException) {
-                                        if (++retries > 5) throw busy
-                                        status("Microphone busy · retrying")
-                                        delay(500L * retries)
-                                    }
+                                } finally {
+                                    reply.release()
                                 }
                             }
                         }
@@ -130,7 +115,7 @@ class HandsFreeService : Service() {
             PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_widget_mic)
-            .setContentTitle("OK Computer · hands-free mode")
+            .setContentTitle("Jarvis · hands-free mode")
             .setContentText(message)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -146,7 +131,7 @@ class HandsFreeService : Service() {
     }
 
     private fun failed() {
-        Toast.makeText(this, "OK Computer stopped. Check microphone, notifications and free storage.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Jarvis stopped. Check microphone, notifications and free storage.", Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
@@ -166,7 +151,35 @@ class HandsFreeService : Service() {
     private fun ready() = !dictating && !com.phoneuse.app.ReadAloud.speaking.value && !AppGraph.runner.running.value &&
         unlocked() && audio.mode == AudioManager.MODE_NORMAL
 
-    private suspend fun capture(model: Model) {
+    private suspend fun listen(model: Model, wake: Recognizer, reply: MediaPlayer) {
+        var retries = 0
+        var interrupted = false
+        while (currentCoroutineContext().isActive && allowed()) {
+            if (!unlocked() || audio.mode != AudioManager.MODE_NORMAL) {
+                if (!interrupted) session.value?.let { session.compareAndSet(it, VoiceTurns.Session()) }
+                interrupted = true
+                status("Paused · unlock and say Jarvis again")
+                delay(500)
+                continue
+            }
+            interrupted = false
+            if (!ready()) {
+                status("Paused · listening resumes automatically")
+                delay(150)
+                continue
+            }
+            try {
+                capture(model, wake, reply)
+                retries = 0
+            } catch (busy: IllegalStateException) {
+                if (++retries > 5) throw busy
+                status("Microphone busy · retrying")
+                delay(500L * retries)
+            }
+        }
+    }
+
+    private suspend fun capture(model: Model, wake: Recognizer, reply: MediaPlayer) {
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minimum = AudioRecord.getMinBufferSize(RATE, channel, encoding)
@@ -180,16 +193,57 @@ class HandsFreeService : Service() {
                 val conversation = token?.let { AppGraph.runner.followUpConversation(it) }
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                status(if (conversation == null) "Listening · say OK Computer and a command"
-                    else "Listening for directions · say Stop listening to end")
-                val buffer = ShortArray(RATE / 10)
+                wake.reset()
+                val trigger = JarvisWake()
+                val window = CommandWindow(conversation != null)
+                val idle = "Listening · say Jarvis"
+                val direct = "Listening for directions · say Stop listening to end"
+                status(if (conversation == null) idle else direct)
+                val buffer = ShortArray(RATE / 20)
                 var frames = 0
+                var accepting = conversation != null
                 while (currentCoroutineContext().isActive && ready() && session.value === token) {
-                    if (frames++ % 10 == 0 && !allowed()) return
+                    if (frames++ % 20 == 0 && !allowed()) return
                     val n = recorder.read(buffer, 0, buffer.size)
                     check(n > 0)
+                    val end = wake.acceptWaveForm(buffer, n)
+                    val heard = if (end) JSONObject(wake.result).optString("text")
+                        else JSONObject(wake.partialResult).optString("partial")
+                    if (trigger.detected(heard, end)) {
+                        // Close capture during playback. The speaker must never become the next instruction.
+                        recorder.stop()
+                        if (!ready() || !allowed() || session.value !== token) return
+                        reply.start()
+                        status("Yes, sir · listening after the reply")
+                        try {
+                            while (reply.isPlaying) delay(15)
+                        } finally {
+                            if (reply.isPlaying) {
+                                reply.pause()
+                                reply.seekTo(0)
+                            }
+                        }
+                        if (!ready() || !allowed() || session.value !== token) return
+                        decoder.reset()
+                        wake.reset()
+                        recorder.startRecording()
+                        check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                        window.afterReply(SystemClock.elapsedRealtime())
+                        accepting = true
+                        status(if (conversation == null) "Listening for your command" else direct)
+                        continue
+                    }
+                    val now = SystemClock.elapsedRealtime()
+                    if (!window.listening(now)) {
+                        if (accepting) {
+                            decoder.reset()
+                            status(idle)
+                            accepting = false
+                        }
+                        continue
+                    }
                     if (!decoder.acceptWaveForm(buffer, n)) continue
-                    val command = handsFreeCommand(JSONObject(decoder.result).optString("text"), conversation != null) ?: continue
+                    val command = window.command(JSONObject(decoder.result).optString("text"), now) ?: continue
                     recorder.stop()
                     withContext(Dispatchers.Main.immediate) {
                         if (!ready() || !allowed() || session.value !== token) return@withContext

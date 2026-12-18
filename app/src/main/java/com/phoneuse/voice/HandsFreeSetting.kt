@@ -24,10 +24,10 @@ internal fun HandsFreeSetting(row: @Composable (Boolean, (Boolean) -> Unit) -> U
         when {
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
                 context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != true ->
-                explain("Allow microphone and notifications to use OK Computer.")
+                explain("Allow microphone and notifications to use Jarvis.")
             !PhoneUseAccessibilityService.connected.value -> explain("Enable OpenPhoneUse in Android Accessibility settings first.")
             else -> runCatching { context.startForegroundService(service) }
-                .onFailure { explain("Could not start OK Computer. Try again from Settings.") }
+                .onFailure { explain("Could not start Jarvis. Try again from Settings.") }
         }
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { enable() }
