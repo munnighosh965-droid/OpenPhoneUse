@@ -14,17 +14,15 @@
 
 **OpenPhoneUse は、AI エージェントが人と同じようにスマートフォンを操作できるようにするオープンソースの Android アプリです。画面を読み取り、タップ・入力・スクロールし、アプリ間を移動します。PC、root、ADB、Shizuku は不要で、全てスマートフォンの中だけで動きます。**
 
-<a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%E3%82%92%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK をダウンロード" height="44"></a>
+<a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%E3%82%92%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK をダウンロード" height="44"></a>
 
 ![Platform](https://img.shields.io/badge/platform-Android%2011%2B-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
-![Tests](https://img.shields.io/badge/unit%20tests-1708%20passing-brightgreen)
+[![CI](https://github.com/munnighosh965-droid/OpenPhoneUse/actions/workflows/ci.yml/badge.svg)](https://github.com/munnighosh965-droid/OpenPhoneUse/actions/workflows/ci.yml)
 [![Benchmark](https://img.shields.io/badge/benchmark-94.5%2F100-orange)](#ベンチマーク)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Website](https://img.shields.io/badge/%E3%82%A6%E3%82%A7%E3%83%96%E3%82%B5%E3%82%A4%E3%83%88-joungminsung.github.io%2FOpenPhoneUse-ff5a2a)](https://joungminsung.github.io/OpenPhoneUse/)
-[![Downloads](https://joungminsung.github.io/OpenPhoneUse/badges/downloads.svg)](https://github.com/joungminsung/OpenPhoneUse/releases)
-![Views](https://hits.sh/github.com/joungminsung/OpenPhoneUse.svg?label=views&color=4c8bf5)
 
 <a href="docs/media/film.mp4"><img src="docs/media/film-hero.gif" alt="46 秒の OpenPhoneUse 紹介映像の一部（英語）" width="800"></a>
 
@@ -47,7 +45,7 @@
 
 **ベンチマーク 94.5 / 100。** 9 カテゴリ・31 タスクのスコアで、タスクあたりの所要時間の中央値は 42 秒です（GPT-6.1 Terra、高速モード、Android エミュレーター、2026-11-03、このリリースより前のビルドで 1 回測定）。[採点方法を見る](#ベンチマーク)。
 
-**[APK をダウンロード](https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk)** するか、[インストール手順](#インストール)をご覧ください。
+**[APK をダウンロード](https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk)** するか、[インストール手順](#インストール)をご覧ください。
 
 ## デモ
 
@@ -98,8 +96,8 @@
 
 <table>
 <tr>
-<td align="center" width="170"><a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="docs/media/download-qr.png" alt="APK をダウンロードする QR コード" width="140"></a></td>
-<td><a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%E3%82%92%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK をダウンロード" height="44"></a><br><br><b>スマートフォンでは：</b>ボタンをタップします。<br><b>パソコンでは：</b>スマートフォンのカメラでコードを読み取ります。<br><br><sub>常に最新版を取得します。約 70 MB です。<a href="https://github.com/joungminsung/OpenPhoneUse/releases">全てのバージョンとチェックサム</a>。</sub></td>
+<td align="center" width="170"><a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src=".github/handsfree-qr.png" alt="APK をダウンロードする QR コード" width="140"></a></td>
+<td><a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%E3%82%92%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK をダウンロード" height="44"></a><br><br><b>スマートフォンでは：</b>ボタンをタップします。<br><b>パソコンでは：</b>スマートフォンのカメラでコードを読み取ります。<br><br><sub>常に最新版を取得します。<a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases">全てのバージョンとチェックサム</a>。</sub></td>
 </tr>
 </table>
 

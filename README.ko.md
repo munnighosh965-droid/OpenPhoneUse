@@ -14,17 +14,15 @@
 
 **OpenPhoneUse는 AI 에이전트가 사람처럼 휴대폰을 조작하게 해 주는 오픈소스 안드로이드 앱입니다. 화면을 읽고, 누르고, 입력하고, 스크롤하고, 앱 사이를 오가며, 이 모든 일을 PC·루트·ADB·Shizuku 없이 폰 안에서만 처리합니다.**
 
-<a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%EB%82%B4%EB%A0%A4%EB%B0%9B%EA%B8%B0-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK 내려받기" height="44"></a>
+<a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%EB%82%B4%EB%A0%A4%EB%B0%9B%EA%B8%B0-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK 내려받기" height="44"></a>
 
 ![Platform](https://img.shields.io/badge/platform-Android%2011%2B-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
-![Tests](https://img.shields.io/badge/unit%20tests-1708%20passing-brightgreen)
+[![CI](https://github.com/munnighosh965-droid/OpenPhoneUse/actions/workflows/ci.yml/badge.svg)](https://github.com/munnighosh965-droid/OpenPhoneUse/actions/workflows/ci.yml)
 [![Benchmark](https://img.shields.io/badge/benchmark-94.5%2F100-orange)](#벤치마크)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Website](https://img.shields.io/badge/%EC%9B%B9%EC%82%AC%EC%9D%B4%ED%8A%B8-joungminsung.github.io%2FOpenPhoneUse-ff5a2a)](https://joungminsung.github.io/OpenPhoneUse/)
-[![Downloads](https://joungminsung.github.io/OpenPhoneUse/badges/downloads.svg)](https://github.com/joungminsung/OpenPhoneUse/releases)
-![Views](https://hits.sh/github.com/joungminsung/OpenPhoneUse.svg?label=views&color=4c8bf5)
 
 <a href="docs/media/film.mp4"><img src="docs/media/film-hero.gif" alt="46초 OpenPhoneUse 영상의 일부 (영어)" width="800"></a>
 
@@ -47,7 +45,7 @@
 
 **벤치마크 94.5 / 100점.** 9개 분야 31개 과제에서 받은 점수이고, 과제당 소요 시간 중앙값은 42초입니다(GPT-6.1 Terra, 빠른 모드, 안드로이드 에뮬레이터, 2026-11-03, 이번 릴리스 이전 빌드에서 1회 측정). [채점 방식 보기](#벤치마크).
 
-**[APK 내려받기](https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk)** 또는 [설치 방법](#설치)을 보세요.
+**[APK 내려받기](https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk)** 또는 [설치 방법](#설치)을 보세요.
 
 ## 데모
 
@@ -98,8 +96,8 @@
 
 <table>
 <tr>
-<td align="center" width="170"><a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="docs/media/download-qr.png" alt="APK를 내려받는 QR 코드" width="140"></a></td>
-<td><a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%EB%82%B4%EB%A0%A4%EB%B0%9B%EA%B8%B0-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK 내려받기" height="44"></a><br><br><b>휴대폰에서:</b> 버튼을 누르세요.<br><b>컴퓨터에서:</b> 휴대폰 카메라로 코드를 스캔하세요.<br><br><sub>항상 최신 버전을 받습니다. 약 70MB입니다. <a href="https://github.com/joungminsung/OpenPhoneUse/releases">모든 버전과 체크섬</a>.</sub></td>
+<td align="center" width="170"><a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src=".github/handsfree-qr.png" alt="APK를 내려받는 QR 코드" width="140"></a></td>
+<td><a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/APK_%EB%82%B4%EB%A0%A4%EB%B0%9B%EA%B8%B0-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="APK 내려받기" height="44"></a><br><br><b>휴대폰에서:</b> 버튼을 누르세요.<br><b>컴퓨터에서:</b> 휴대폰 카메라로 코드를 스캔하세요.<br><br><sub>항상 최신 버전을 받습니다. <a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases">모든 버전과 체크섬</a>.</sub></td>
 </tr>
 </table>
 

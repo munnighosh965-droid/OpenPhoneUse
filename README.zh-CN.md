@@ -14,17 +14,15 @@
 
 **OpenPhoneUse 是一款开源 Android 应用，让 AI 像人一样操作你的手机。它能读取屏幕、点击、输入、滚动，还能在不同应用之间切换。整个操作过程都在手机上完成，无需电脑、root、ADB 或 Shizuku。**
 
-<a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="44"></a>
+<a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="44"></a>
 
 ![Platform](https://img.shields.io/badge/platform-Android%2011%2B-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
-![Tests](https://img.shields.io/badge/unit%20tests-1708%20passing-brightgreen)
+[![CI](https://github.com/munnighosh965-droid/OpenPhoneUse/actions/workflows/ci.yml/badge.svg)](https://github.com/munnighosh965-droid/OpenPhoneUse/actions/workflows/ci.yml)
 [![Benchmark](https://img.shields.io/badge/benchmark-94.5%2F100-orange)](#基准测试)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Website](https://img.shields.io/badge/%E7%BD%91%E7%AB%99-joungminsung.github.io%2FOpenPhoneUse-ff5a2a)](https://joungminsung.github.io/OpenPhoneUse/)
-[![Downloads](https://joungminsung.github.io/OpenPhoneUse/badges/downloads.svg)](https://github.com/joungminsung/OpenPhoneUse/releases)
-![Views](https://hits.sh/github.com/joungminsung/OpenPhoneUse.svg?label=views&color=4c8bf5)
 
 
 <a href="docs/media/film.mp4"><img src="docs/media/film-hero.gif" alt="OpenPhoneUse 46 秒演示短片的片段（英文）" width="800"></a>
@@ -48,7 +46,7 @@
 
 **基准测试得分：94.5 / 100。** 测试包含 9 个类别、31 项任务，单项任务耗时中位数为 42 秒（GPT-6.1 Terra、快速模式、Android 模拟器；2026-11-03，基于本次发布前的版本进行一次测试）。[查看评分方式](#基准测试)。
 
-[**下载 APK**](https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk)，或查看[安装步骤](#安装)。
+[**下载 APK**](https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk)，或查看[安装步骤](#安装)。
 
 ## 演示
 
@@ -100,13 +98,13 @@
 <table>
 <tr>
 <td align="center" width="170">
-<a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="docs/media/download-qr.png" alt="下载 APK 的二维码" width="140"></a>
+<a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src=".github/handsfree-qr.png" alt="下载 APK 的二维码" width="140"></a>
 </td>
 <td>
-<a href="https://github.com/joungminsung/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="44"></a><br><br>
+<a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-Android_11%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="44"></a><br><br>
 <b>在手机上：</b>点击下载按钮。<br>
 <b>在电脑上：</b>用手机相机扫描二维码。<br><br>
-<sub>始终提供最新版本，约 70 MB。<a href="https://github.com/joungminsung/OpenPhoneUse/releases">查看所有版本及校验和</a>。</sub>
+<sub>始终提供最新版本。<a href="https://github.com/munnighosh965-droid/OpenPhoneUse/releases">查看所有版本及校验和</a>。</sub>
 </td>
 </tr>
 </table>
