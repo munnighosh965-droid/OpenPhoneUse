@@ -14,6 +14,9 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.phoneuse.BuildConfig
 import com.phoneuse.overlay.AgentPhase
+import com.phoneuse.overlay.ListeningOverlay
+import com.phoneuse.voice.ListeningState
+import kotlinx.coroutines.Job
 import com.phoneuse.overlay.OverlayManager
 import com.phoneuse.overlay.OverlayUserGate
 import com.phoneuse.risk.RiskCategory
@@ -38,6 +41,8 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
     /** Routine device triggers live here: this service stays alive, so its receivers keep arriving. */
     private var routineWatcher: RoutineDeviceWatcher? = null
+    private var listeningOverlay: ListeningOverlay? = null
+    private var listeningJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** Created on connect; null while the service is not connected. */
@@ -52,6 +57,11 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         instance = this
         _connected.value = true
         rebuildOverlay()
+        listeningJob?.cancel()
+        listeningOverlay?.close()
+        val controls = ListeningOverlay(this)
+        listeningOverlay = controls
+        listeningJob = scope.launch { ListeningState.mode.collect { controls.show(it) } }
         debugReceiver?.let { runCatching { unregisterReceiver(it) } }
         debugReceiver = null
         if (BuildConfig.DEBUG) registerDebugReceiver()
@@ -137,6 +147,11 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         overlay?.onHandoffWindowsChanged(ws)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        listeningOverlay?.layout()
+    }
+
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -151,6 +166,10 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     }
 
     private fun clear() {
+        listeningJob?.cancel()
+        listeningJob = null
+        listeningOverlay?.close()
+        listeningOverlay = null
         overlay?.destroy()
         overlay = null
         controller.overlay = null

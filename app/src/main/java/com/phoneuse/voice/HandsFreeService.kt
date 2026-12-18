@@ -31,7 +31,22 @@ class HandsFreeService : Service() {
     companion object {
         internal const val BUTTON = "com.phoneuse.action.ASSISTANT_BUTTON"
         private val buttonWake = AssistantWake()
-        internal fun wakeFromButton() = buttonWake.request(SystemClock.elapsedRealtime())
+        internal fun wakeFromButton() {
+            buttonWake.request(SystemClock.elapsedRealtime())
+            ListeningState.mute(false)
+        }
+
+        internal fun newConversation() {
+            if (session.value != null) session.value = VoiceTurns.Session()
+            wakeFromButton()
+        }
+
+        internal fun stopListening(context: android.content.Context) {
+            enabled.value = false
+            ListeningState.reset()
+            context.rememberMic(false)
+            context.stopService(Intent(context, HandsFreeService::class.java))
+        }
 
         private const val CHANNEL = "hands_free"
         private const val MODEL = "vosk-model-small-en-us-0.15"
@@ -146,6 +161,7 @@ class HandsFreeService : Service() {
 
     override fun onDestroy() {
         buttonWake.clear()
+        ListeningState.reset()
         enabled.value = false
         session.value = null
         scope.cancel()
@@ -159,15 +175,16 @@ class HandsFreeService : Service() {
 
     private fun unlocked() = power.isInteractive && !lock.isKeyguardLocked && !lock.isDeviceLocked
 
-    private fun ready() = !dictating && !com.phoneuse.app.ReadAloud.microphoneBlocked() && !AppGraph.runner.running.value &&
+    private fun ready() = enabled.value && !ListeningState.muted && !dictating && !com.phoneuse.app.ReadAloud.microphoneBlocked() && !AppGraph.runner.running.value &&
         unlocked() && audio.mode == AudioManager.MODE_NORMAL
 
     private suspend fun listen(model: Model, wake: Recognizer, reply: MediaPlayer, keyword: KeywordCheck) {
         var retries = 0
         var interrupted = false
-        while (currentCoroutineContext().isActive && allowed()) {
+        while (currentCoroutineContext().isActive && enabled.value && allowed()) {
             if (!unlocked() || audio.mode != AudioManager.MODE_NORMAL) {
                 buttonWake.clear()
+                ListeningState.show(ListeningMode.HIDDEN)
                 if (!interrupted) session.value?.let { session.compareAndSet(it, VoiceTurns.Session()) }
                 interrupted = true
                 status("Paused · unlock and say Jarvis again")
@@ -177,7 +194,9 @@ class HandsFreeService : Service() {
             interrupted = false
             if (!ready()) {
                 buttonWake.clear()
-                status("Paused · listening resumes automatically")
+                val muted = ListeningState.muted && !AppGraph.runner.running.value
+                ListeningState.show(if (muted) ListeningMode.MUTED else ListeningMode.HIDDEN)
+                status(if (muted) "Microphone muted · tap the mic to resume" else "Paused · listening resumes automatically")
                 delay(150)
                 continue
             }
@@ -212,6 +231,7 @@ class HandsFreeService : Service() {
                 val window = CommandWindow(conversation != null)
                 val idle = "Listening · say Jarvis"
                 val direct = "Listening for directions · say Stop listening to end"
+                ListeningState.show(if (conversation == null) ListeningMode.HIDDEN else ListeningMode.FOLLOW_UP)
                 status(if (conversation == null) idle else direct)
                 val buffer = ShortArray(RATE / 20)
                 var frames = 0
@@ -236,6 +256,7 @@ class HandsFreeService : Service() {
                         // Close capture during playback. The speaker must never become the next instruction.
                         recorder.stop()
                         if (!ready() || !allowed() || session.value !== token) return
+                        ListeningState.show(ListeningMode.REPLY)
                         reply.start()
                         status("Yes, sir · listening after the reply")
                         try {
@@ -255,19 +276,23 @@ class HandsFreeService : Service() {
                         check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                         window.afterReply(SystemClock.elapsedRealtime())
                         accepting = true
+                        ListeningState.show(if (conversation == null) ListeningMode.COMMAND else ListeningMode.FOLLOW_UP)
                         status(if (conversation == null) "Listening for your command" else direct)
                         continue
                     }
                     if (!window.listening(now)) {
                         if (accepting) {
                             decoder.reset()
+                            ListeningState.show(ListeningMode.HIDDEN)
                             status(idle)
                             accepting = false
                         }
                         continue
                     }
+                    ListeningState.measure(buffer, n)
                     if (!decoder.acceptWaveForm(buffer, n)) continue
                     val command = window.command(JSONObject(decoder.result).optString("text"), now) ?: continue
+                    ListeningState.show(ListeningMode.HIDDEN)
                     recorder.stop()
                     withContext(Dispatchers.Main.immediate) {
                         if (!ready() || !allowed() || session.value !== token) return@withContext
@@ -285,6 +310,7 @@ class HandsFreeService : Service() {
                 }
             }
         } finally {
+            if (!ListeningState.muted) ListeningState.show(ListeningMode.HIDDEN)
             recorder.release()
         }
     }

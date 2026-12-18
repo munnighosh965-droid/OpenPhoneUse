@@ -48,3 +48,11 @@ jobs:
             app/build/reports/lint-results-debug.html
             app/build/reports/lint-results-release.html
           if-no-files-found: ignore
+
+      - name: Upload voice control previews
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: listening-controls
+          path: app/build/reports/listening-controls/
+          if-no-files-found: ignore

@@ -68,10 +68,7 @@ internal fun HandsFreeSetting(row: @Composable (Boolean, (Boolean) -> Unit) -> U
     val active by HandsFreeService.active.collectAsState()
     row(active) { on ->
         when {
-            !on -> {
-                context.rememberMic(false)
-                context.stopService(Intent(context, HandsFreeService::class.java))
-            }
+            !on -> HandsFreeService.stopListening(context)
             !PhoneUseAccessibilityService.connected.value -> context.explain("Enable OpenPhoneUse in Android Accessibility settings first.")
             else -> context.startActivity(Intent(context, HandsFreeSetupActivity::class.java))
         }

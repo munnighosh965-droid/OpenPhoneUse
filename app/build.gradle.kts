@@ -15,8 +15,8 @@ android {
         applicationId = "com.phoneuse"
         minSdk = 30
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.0.15"
+        versionCode = 16
+        versionName = "0.0.16"
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
@@ -58,11 +58,13 @@ android {
         unitTests.all {
             it.systemProperty("user.language", "ko")
             it.systemProperty("user.country", "KR")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         }
     }
     // Compressed dex keeps the download small enough to attach to an email (about 75MB uncompressed).
     packaging {
         dex { useLegacyPackaging = true }
+        jniLibs { useLegacyPackaging = true }
     }
     buildFeatures {
         compose = true
@@ -101,6 +103,7 @@ dependencies {
     implementation(libs.kotlin.reflect)
 
     testImplementation(libs.junit)
+    testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation(libs.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     // Runs the chat.db schema and its FTS queries on real SQLite in JVM tests.

@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.16]
+
+- Jarvis now shows a floating voice bar for the first command and a movable blue orb while listening for follow-ups. The glow follows microphone volume. Neither control appears while waiting for the wake word.
+- Tap the orb to show the controls. Use + for a fresh voice chat, the arrow to open the app, the center to minimize, the mic to mute or resume, and × to stop listening. You can also drag the orb onto the close target.
+- Includes v0.0.15’s stricter wake detection and matching British male voice for the wake response and English replies. The Home or side assistant shortcut and automatic follow-ups still work without saying Jarvis.
+- Signed with the same key as the previous releases of this fork.
+
 ## [0.0.15]
 
 - Reduced accidental wake-ups. Both a dedicated keyword detector and a final, high-confidence “Jarvis” transcript must agree. Say Jarvis on its own and wait for the reply.
