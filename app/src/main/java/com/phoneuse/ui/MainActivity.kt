@@ -518,6 +518,8 @@ private fun AppRoot(
         }
     }
 
+    com.phoneuse.voice.HandsFreeStartup(resumeTick)
+
     // Notification analysis is on by default; the first time notification access is on, say what it sends.
     var understandNotice by remember { mutableStateOf(false) }
     LaunchedEffect(resumeTick) {

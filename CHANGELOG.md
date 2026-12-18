@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.14]
+
+- Jarvis and automatic follow-ups are now the default voice setup. Enable Accessibility, approve the one-time setup, and allow microphone and notifications.
+- Select OpenPhoneUse as your Android default digital assistant. Say “Jarvis” or use your phone’s assistant shortcut (usually long-press Home or the side button). After “Yes, sir,” give your first command.
+- After each successful task, give more directions in the same chat without repeating the wake word or pressing a button. Nearby voices can also trigger tasks. Say “stop listening” during follow-ups or tap Stop listening in the notification.
+- The app remembers your choices. If you selected screen suggestions previously, switch Home or side button to Wake Jarvis in Phone control. Signed with the same key as v0.0.13.
+
 ## [0.0.13]
 
 - Enable **Settings → Display and voice → Always-on mic**. Say **“Jarvis”**, wait for **“Yes, sir”**, then give an English command within 12 seconds. The reply uses media volume.

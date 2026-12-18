@@ -128,18 +128,16 @@ class AssistSendTest {
     private fun listensOnOpen(
         action: AssistAction? = AssistAction.TYPE,
         openedBySystem: Boolean = true,
-        micGranted: Boolean = true,
-        inSheetRecognizer: Boolean = true,
         canStartTask: Boolean = true,
         keyguardLocked: Boolean = false,
         screenOn: Boolean = true,
         touchExploration: Boolean = false,
-    ) = shouldListenOnOpen(
-        action, openedBySystem, micGranted, inSheetRecognizer, canStartTask, keyguardLocked, screenOn, touchExploration,
+    ) = shouldOpenJarvis(
+        action, openedBySystem, canStartTask, keyguardLocked, screenOn, touchExploration,
     )
 
     @Test
-    fun onlyASavedTalkRightAwayListensOnOpen() {
+    fun onlyVoiceModeUsesTheJarvisShortcut() {
         assertTrue(listensOnOpen())
         assertFalse(listensOnOpen(action = AssistAction.SUGGEST))
         // The saved mode could not be read.
@@ -152,8 +150,6 @@ class AssistSendTest {
         // The screen went dark between the long press and the moment the microphone would open.
         assertFalse(listensOnOpen(screenOn = false))
         assertFalse(listensOnOpen(touchExploration = true))
-        assertFalse(listensOnOpen(micGranted = false))
-        assertFalse(listensOnOpen(inSheetRecognizer = false))
         assertFalse(listensOnOpen(canStartTask = false))
         // An app opened the sheet, not the side button or the assist gesture.
         assertFalse(listensOnOpen(openedBySystem = false))

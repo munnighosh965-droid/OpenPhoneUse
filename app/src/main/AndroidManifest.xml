@@ -131,6 +131,13 @@
         </service>
 
         <activity
+            android:name=".voice.HandsFreeSetupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
             android:name=".assist.AssistVoiceActivity"
             android:excludeFromRecents="true"
             android:exported="false"

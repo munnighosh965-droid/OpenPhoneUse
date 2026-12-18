@@ -1,13 +1,9 @@
 package com.phoneuse.assist
 
 import com.phoneuse.i18n.tr
-import android.Manifest
 import android.app.KeyguardManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -51,13 +47,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -74,7 +68,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
@@ -90,9 +83,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -100,16 +90,12 @@ import androidx.compose.foundation.layout.height
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AssistAction
 import com.phoneuse.app.FontSize
-import com.phoneuse.app.dictationWaitNow
-import com.phoneuse.app.voiceLanguageNow
 import com.phoneuse.app.Source
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.model.ModelOptions
-import com.phoneuse.model.OpenAiResponsesClient
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.service.AccessibilityTreeReader
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -121,13 +107,8 @@ import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.theme.pu
-import com.phoneuse.ui.voice.VoiceCaption
-import com.phoneuse.ui.voice.VoiceOrb
-import com.phoneuse.voice.VoiceEngine
-import com.phoneuse.voice.VoicePhase
-import com.phoneuse.voice.VoiceRecognizer
-import com.phoneuse.voice.speechLanguageTag
-import java.util.Locale
+import com.phoneuse.voice.HandsFreeService
+import com.phoneuse.voice.HandsFreeSetupActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -191,8 +172,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
                 val fontSize by AppGraph.fontSize.collectAsState()
                 PhoneUseTheme(isDark(mode ?: ThemeMode.SYSTEM), (fontSize ?: FontSize.DEFAULT).scale) {
                     AssistSheet(
-                        lifecycle = owner.lifecycle,
-                        canListenOnOpen = ::canListenOnOpen,
+                        wakeJarvis = ::wakeJarvis,
                         onDismiss = { hide() },
                         onSend = { text, conversation, suggested ->
                             AssistSession.sender.submit(text, conversation, suggested) { hide() }
@@ -220,25 +200,31 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
      * Checked on open and again just before the microphone starts. An unreadable lock state counts as locked, and an
      * unreadable screen state as off.
      */
-    private fun canListenOnOpen(action: AssistAction?, inSheetRecognizer: Boolean): Boolean {
+    private fun wakeJarvis(action: AssistAction): Boolean {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
-        val microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-        return shouldListenOnOpen(
+        if (!shouldOpenJarvis(
             action = action,
             openedBySystem = allowVoiceOnShow,
-            micGranted = microphone == PackageManager.PERMISSION_GRANTED,
-            inSheetRecognizer = inSheetRecognizer,
             canStartTask = AssistSession.currentBlocker() == null,
             keyguardLocked = keyguard?.isKeyguardLocked != false,
             screenOn = power?.isInteractive == true,
             touchExploration = accessibility?.isTouchExplorationEnabled == true,
-        )
+        )) return false
+        if (HandsFreeService.active.value) {
+            hide()
+            HandsFreeService.wakeFromButton()
+        } else {
+            launch(Intent(context, HandsFreeSetupActivity::class.java)
+                .setAction(HandsFreeService.BUTTON)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
+        return true
     }
 
     override fun hide() {
-        // Back and Home request an asynchronous hide. Cancel recognition before a queued result can send.
+        // Block a queued button handoff immediately, before Android finishes hiding the sheet.
         pauseSession()
         super.hide()
     }
@@ -285,8 +271,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
 
 @Composable
 private fun AssistSheet(
-    lifecycle: Lifecycle,
-    canListenOnOpen: (action: AssistAction?, inSheetRecognizer: Boolean) -> Boolean,
+    wakeJarvis: (AssistAction) -> Boolean,
     onDismiss: () -> Unit,
     onSend: (text: String, conversation: Long?, suggested: Boolean) -> SubmitResult,
     onVoice: (conversation: Long?) -> String?,
@@ -305,19 +290,6 @@ private fun AssistSheet(
     // Why the last send or 🎤 could not start; the text stays so it can be sent again.
     var notice by remember { mutableStateOf<String?>(null) }
     var inputChosen by remember { mutableStateOf(false) }
-    val voice = rememberSheetRecognizer(
-        lifecycle,
-        onText = { heard ->
-            val result = onSend(heard, target, false)
-            if (result is SubmitResult.Blocked) {
-                text = heard
-                notice = result.reason
-            }
-        },
-        // Words heard before listening was interrupted go to the editor. They are never sent on their own.
-        onInterrupted = { heard -> text = heard },
-    )
-    val voiceState by voice.state.collectAsState()
     val submit = {
         val result = onSend(text, target, false)
         if (result is SubmitResult.Blocked) notice = result.reason
@@ -339,24 +311,12 @@ private fun AssistSheet(
             suggestions = loadSuggestions()
             loadingIdeas = false
         } else {
-            val mayListen = { canListenOnOpen(action, voice.engine != VoiceEngine.Dialog) }
-            if (mayListen()) {
-                // The microphone opens once the sheet has focus. If focus never arrives, the editor opens instead.
+            if (action == AssistAction.TYPE && !inputChosen) {
+                // Wait for the system invocation to own the window. No competing sheet recognizer.
                 withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { windowInfo.isWindowFocused }.first { it } }
-                val savedWait = async { AppGraph.dictationWaitNow() }
-                val language = AppGraph.voiceLanguageNow()
-                val wait = savedWait.await()
-                if (!inputChosen && windowInfo.isWindowFocused && mayListen()) {
-                    voice.start(speechLanguageTag(language, Locale.getDefault()), wait, VoiceRecognizer.SERVICE_PAUSE)
-                }
+                if (!inputChosen && windowInfo.isWindowFocused && wakeJarvis(action)) return@LaunchedEffect
             }
             suggestions = AssistSuggestions.NONE
-        }
-    }
-    LaunchedEffect(voiceState.error) {
-        voiceState.error?.let {
-            notice = it.message
-            voice.clearError()
         }
     }
     val shown = suggestions?.items.orEmpty()
@@ -385,9 +345,8 @@ private fun AssistSheet(
         ) {
             val plain = !loadingIdeas && shown.isEmpty()
             val openKeyboard = suggestions != null && shown.isEmpty()
-            val showVoice = voiceState.listening || voiceState.phase == VoicePhase.PROCESSING
-            LaunchedEffect(openKeyboard, voiceState.active) {
-                if (openKeyboard && !voice.state.value.active) {
+            LaunchedEffect(openKeyboard) {
+                if (openKeyboard) {
                     focus.requestFocus()
                     keyboard?.show()
                 }
@@ -400,19 +359,15 @@ private fun AssistSheet(
                     title.isEmpty() -> tr("On this screen", "이 화면에서")
                     else -> tr("On this screen", "이 화면에서") + " · " + title
                 }
-                if (showVoice) {
-                    VoiceCaption(voiceState, idleTitle = "", idleHint = "", modifier = Modifier.weight(1f))
-                } else {
-                    Text(
-                        head,
-                        fontSize = if (plain) 17.sp else 13.sp,
-                        fontWeight = if (plain) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (plain) c.text else c.textSub,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                Text(
+                    head,
+                    fontSize = if (plain) 17.sp else 13.sp,
+                    fontWeight = if (plain) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (plain) c.text else c.textSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 if (recent != null) ContinueToggle(recent, chipSelected) { chipSelected = !chipSelected }
             }
             if (!serviceOn) ServiceBanner(onOpenAccessibility)
@@ -449,7 +404,6 @@ private fun AssistSheet(
                     value = text,
                     onValueChange = {
                         inputChosen = true
-                        if (voice.state.value.active) voice.cancel()
                         text = it
                         notice = null
                     },
@@ -459,8 +413,6 @@ private fun AssistSheet(
                         .onFocusChanged {
                             if (it.isFocused) {
                                 inputChosen = true
-                                // Switching to typing keeps the words already heard, in the editor.
-                                if (voice.state.value.active) voice.interrupt()
                             }
                         }
                         .focusRequester(focus)
@@ -488,69 +440,20 @@ private fun AssistSheet(
                         }
                     },
                 )
-                if (showVoice) {
-                    VoiceOrb(voiceState, voice::stop, size = 40.dp)
-                } else {
-                    MicOrSend(
-                        send = text.isNotBlank(),
-                        onSend = { submit() },
-                        onVoice = {
-                            inputChosen = true
-                            onVoice(target)?.let { notice = it }
-                        },
-                    )
-                }
+                MicOrSend(
+                    send = text.isNotBlank(),
+                    onSend = { submit() },
+                    onVoice = {
+                        inputChosen = true
+                        onVoice(target)?.let { notice = it }
+                    },
+                )
             }
         }
     }
 }
 
-/**
- * The system can hide the session before Compose disposes its view. Drop microphone callbacks at hide. When the screen
- * turns off the session stays up, so listening is interrupted there instead: the words heard so far go to the editor.
- */
-@Composable
-private fun rememberSheetRecognizer(
-    lifecycle: Lifecycle,
-    onText: (String) -> Unit,
-    onInterrupted: (String) -> Unit,
-): VoiceRecognizer {
-    val context = LocalContext.current
-    val latestText by rememberUpdatedState(onText)
-    val latestInterrupted by rememberUpdatedState(onInterrupted)
-    val voice = remember(context) {
-        VoiceRecognizer(
-            context,
-            onText = { latestText(it) },
-            onPartial = {},
-            onInterrupted = { latestInterrupted(it) },
-            onAudioActivity = {},
-        )
-    }
-    DisposableEffect(lifecycle, voice) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) voice.cancel()
-        }
-        lifecycle.addObserver(observer)
-        // Nothing hides the session when the screen turns off, so without this the microphone would stay open and
-        // send what it heard from a dark phone.
-        val screenOff = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) {
-                if (voice.state.value.active) voice.interrupt()
-            }
-        }
-        // A system broadcast only; nothing else may send it to the app.
-        ContextCompat.registerReceiver(context, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            runCatching { context.unregisterReceiver(screenOff) }
-            voice.destroy()
-        }
-    }
-    return voice
-}
-
-/** How long "Talk right away" waits for the sheet's window to gain focus before it gives up on listening. */
+/** Wait briefly for a focused system assistant window before handing off a gesture. */
 private const val FOCUS_WAIT_MS = 1_500L
 
 /** The gap around the sheet, the padding under the card's content, and the padding inside the input row. */

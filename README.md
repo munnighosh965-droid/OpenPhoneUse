@@ -35,12 +35,13 @@
 ## Hands-free accessibility
 
 1. [Install the latest signed APK](https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk), configure your assistant and enable OpenPhoneUse in Android Accessibility. This fork uses its own signing key and the same app ID as upstream. Back up your data before uninstalling a differently signed build.
-2. In **Settings → Display and voice**, enable **Always-on mic · Accessibility** and allow microphone access and notifications.
-3. Say **“Jarvis”** on its own while the phone is awake and unlocked. Wait for **“Yes, sir”**, then give an English command such as **“open maps”**. The first command window lasts 12 seconds. If you miss it, say “Jarvis” again. Raise the media volume if the reply is inaudible.
-4. For direct follow-ups, enable **Keep listening after tasks** before the first command. After a successful task, say **“show satellite view”** or **“go back”** when the notification says **Listening for directions**. Each turn uses the same conversation. There is no idle timeout for these follow-ups.
-5. Say **“stop listening”** when giving a command, tap **Stop listening** in the notification, or turn off the mic switch. Enable both switches again after restarting the service.
+2. Accept **Enable Jarvis** when offered and allow microphone and notifications. The app remembers this choice. **Keep listening after tasks** is on by default.
+3. For the button shortcut, select OpenPhoneUse under **Android Settings → Apps → Default apps → Digital assistant app**. If necessary, assign the side key to the digital assistant in your phone settings. The exact name and shortcut vary by device. If you previously selected screen suggestions, choose **Settings → Phone control → Home or side button → Wake Jarvis** in OpenPhoneUse.
+4. With the phone awake and unlocked, say **“Jarvis”** or use Android’s assistant gesture, typically a long press of Home or the side button. Wait for **“Yes, sir”**, then give an English command such as **“open maps”** within 12 seconds. The reply uses media volume.
+5. After each successful task, the mic automatically resumes. When the notification says **Listening for directions**, say **“show satellite view”** or **“go back”** directly. Each turn uses the same chat. There is no idle timeout for follow-ups.
+6. Say **“stop listening”** during a command window, tap **Stop listening** in the notification, or switch off **Always-on mic** in **Settings → Display and voice**. Reopening the app respects Stop. To start again, use the assistant shortcut or the switch.
 
-Without the follow-up switch, use “Jarvis” before each command. Locking the phone, taking a call, starting an unrelated task, or ending a task unsuccessfully resets direct follow-ups. While direct follow-ups are active, all recognized speech can be submitted to the assistant, including background conversation.
+While enabled, the listener can restart when OpenPhoneUse is foregrounded. Locking the phone, taking a call, starting an unrelated task, or ending a task unsuccessfully resets direct follow-ups. During follow-ups, nearby speech can go directly to your assistant. Turn off **Keep listening after tasks** to require a wake word or gesture each time.
 
 The bundled [“Yes, sir” clip](app/src/main/res/raw/yes_sir.wav) was generated with ElevenLabs (George). The app preloads it and pauses microphone input while it plays. Wake detection and playback work offline.
 

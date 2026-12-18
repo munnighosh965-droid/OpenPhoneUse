@@ -31,6 +31,10 @@ import java.util.zip.ZipInputStream
 
 class HandsFreeService : Service() {
     companion object {
+        internal const val BUTTON = "com.phoneuse.action.ASSISTANT_BUTTON"
+        private val buttonWake = AssistantWake()
+        internal fun wakeFromButton() = buttonWake.request(SystemClock.elapsedRealtime())
+
         private const val CHANNEL = "hands_free"
         private const val MODEL = "vosk-model-small-en-us-0.15"
         private const val RATE = 16000
@@ -39,7 +43,8 @@ class HandsFreeService : Service() {
         // Each opt-in has its own identity. Disabling it invalidates even a task still finishing.
         private val session = MutableStateFlow<VoiceTurns.Session?>(null)
         internal val followUps = session.asStateFlow()
-        internal fun keepListening(on: Boolean) {
+        internal fun keepListening(context: android.content.Context, on: Boolean) {
+            context.micPrefs.edit().putBoolean("followUps", on).apply()
             session.value = if (on && active.value) VoiceTurns.Session() else null
         }
 
@@ -65,14 +70,17 @@ class HandsFreeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") {
+            rememberMic(false)
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == BUTTON && unlocked() && !AppGraph.runner.running.value) wakeFromButton()
         if (worker != null) return START_NOT_STICKY
         try {
             notices.createNotificationChannel(NotificationChannel(CHANNEL, "Jarvis", NotificationManager.IMPORTANCE_LOW))
             check(allowed())
             status("Preparing offline speech…")
+            session.value = if (micPrefs.getBoolean("followUps", DEFAULT_FOLLOW_UPS)) VoiceTurns.Session() else null
             enabled.value = true
             worker = scope.launch {
                 try {
@@ -135,6 +143,7 @@ class HandsFreeService : Service() {
     }
 
     override fun onDestroy() {
+        buttonWake.clear()
         enabled.value = false
         session.value = null
         scope.cancel()
@@ -156,6 +165,7 @@ class HandsFreeService : Service() {
         var interrupted = false
         while (currentCoroutineContext().isActive && allowed()) {
             if (!unlocked() || audio.mode != AudioManager.MODE_NORMAL) {
+                buttonWake.clear()
                 if (!interrupted) session.value?.let { session.compareAndSet(it, VoiceTurns.Session()) }
                 interrupted = true
                 status("Paused · unlock and say Jarvis again")
@@ -164,6 +174,7 @@ class HandsFreeService : Service() {
             }
             interrupted = false
             if (!ready()) {
+                buttonWake.clear()
                 status("Paused · listening resumes automatically")
                 delay(150)
                 continue
@@ -209,7 +220,7 @@ class HandsFreeService : Service() {
                     val end = wake.acceptWaveForm(buffer, n)
                     val heard = if (end) JSONObject(wake.result).optString("text")
                         else JSONObject(wake.partialResult).optString("partial")
-                    if (trigger.detected(heard, end)) {
+                    if (buttonWake.consume(SystemClock.elapsedRealtime()) || trigger.detected(heard, end)) {
                         // Close capture during playback. The speaker must never become the next instruction.
                         recorder.stop()
                         if (!ready() || !allowed() || session.value !== token) return
@@ -248,6 +259,7 @@ class HandsFreeService : Service() {
                     withContext(Dispatchers.Main.immediate) {
                         if (!ready() || !allowed() || session.value !== token) return@withContext
                         if (stopsListening(command)) {
+                            rememberMic(false)
                             stopSelf()
                             return@withContext
                         }

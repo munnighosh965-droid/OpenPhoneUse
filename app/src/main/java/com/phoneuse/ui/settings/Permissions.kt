@@ -48,7 +48,7 @@ object Permissions {
             tr("Notification text stays on your phone for 7 days and goes to the model only when you ask for a summary.", "알림 내용은 폰 안에만 7일 동안 두고, 요약을 부탁할 때만 모델에 보내요."),
         )
         PermissionKey.ASSISTANT -> PermissionStatus(
-            key, tr("Default digital assistant", "기본 디지털 어시스턴트"), tr("Call it with the side button", "측면 버튼으로 바로 불러요"), assistantHeld(context),
+            key, tr("Default digital assistant", "기본 디지털 어시스턴트"), tr("Wake Jarvis with the Home or side button", "측면 버튼으로 바로 불러요"), assistantHeld(context),
             tr("Galaxy: Settings › Advanced features › Side key › Press and hold › choose Wake digital assistant to call it with the side button.", "갤럭시: 설정 › 유용한 기능 › 측면 버튼 › 길게 누르기 › ‘디지털 어시스턴트 깨우기’를 고르면 측면 버튼으로 불러요."),
         )
         PermissionKey.BATTERY -> PermissionStatus(
