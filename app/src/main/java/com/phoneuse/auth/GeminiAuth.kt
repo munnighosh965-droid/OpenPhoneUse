@@ -275,7 +275,7 @@ class GeminiAuth(
                 .build()
             http.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) return@withContext null
-                val body = r.body?.string().orEmpty()
+                val body = r.body.string()
                 val obj = json.parseToJsonElement(body).jsonObject
                 (obj["email"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             }

@@ -70,7 +70,7 @@ class GeminiAuthTest {
         assertTrue("https://www.googleapis.com/auth/cloud-platform" in scopes)
     }
 
-    @Test fun signInExchangesCodeLoadsEmailRefreshesAndSignsOut() = runBlocking {
+    @Test fun signInExchangesCodeLoadsEmailRefreshesAndSignsOut(): Unit = runBlocking<Unit> {
         val clock = AtomicLong(1_000L)
         val store = MemoryStore()
         val auth = GeminiAuth(
@@ -141,7 +141,7 @@ class GeminiAuthTest {
         assertNull(store.config!!.email)
     }
 
-    @Test fun settingsChooseBetweenGeminiGoogleAccountAndApiKey() = runBlocking {
+    @Test fun settingsChooseBetweenGeminiGoogleAccountAndApiKey(): Unit = runBlocking<Unit> {
         val settings = SettingsStore(MemoryPrefs(), FakeBox())
         val planAuth = PlanAuth(SettingsPlanStore(settings), PlanTokenClient(http))
         val geminiStore = SettingsGeminiOAuthStore(settings)
