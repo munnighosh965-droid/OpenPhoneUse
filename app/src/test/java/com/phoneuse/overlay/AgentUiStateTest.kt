@@ -31,6 +31,14 @@ class AgentUiStateTest {
     }
 
     @Test
+    fun runningOverlayShowsStopPillOnlyWithoutACard() {
+        assertEquals(true, dockShowsStopPillOnly(null))
+        assertEquals(false, dockShowsStopPillOnly(DockCard.Confirm(RiskCategory.SEND, "hi", 1)))
+        assertEquals(false, dockShowsStopPillOnly(DockCard.Ask("어느 쪽?", emptyList(), 2)))
+        assertEquals(false, dockShowsStopPillOnly(DockCard.HandOff("로그인", 3)))
+    }
+
+    @Test
     fun dockKeepsTextWhenAQuestionExpiresOrTheRunFinishes() {
         val card = DockCard.Ask("어느 쪽?", emptyList(), 7)
         assertEquals(false, submitDockText(card, "왼쪽", { _, _ -> false }, { error("stale answer steered the run") }))

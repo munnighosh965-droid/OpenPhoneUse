@@ -83,7 +83,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         manager.onStop = onStop
         manager.onSteer = onSteer
         manager.state.value = AgentUiState(AgentPhase.THINKING, listOf(firstLine), null)
-        manager.setBlocking(true)
+        manager.setBlocking(false)
         return try {
             manager.show(conversationId)
             true

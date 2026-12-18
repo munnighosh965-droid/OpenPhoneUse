@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.17]
+
+- Removed the large running “Thinking” panel, screen-touch lock, and orange screen border while tasks run. Only a compact Stop pill stays on screen, and approval, question, or handoff cards appear when needed.
+- Upgraded hands-free voice command capture to use Android/Google speech recognition (with on-device fallback when available) after “Yes, sir” and immediately after tasks in follow-up mode, using your configured voice language.
+- Improved local fallback and standby listening with hardware noise suppression, echo cancellation, adaptive speech-energy gating, and word-confidence filtering to prevent background noise from triggering false commands.
+- Signed with the same key as v0.0.16.
+
 ## [0.0.16]
 
 - Jarvis now shows a floating voice bar for the first command and a movable blue orb while listening for follow-ups. The glow follows microphone volume. Neither control appears while waiting for the wake word.

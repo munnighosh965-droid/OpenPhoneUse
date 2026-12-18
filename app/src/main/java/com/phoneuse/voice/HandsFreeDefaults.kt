@@ -16,6 +16,8 @@ internal class AssistantWake {
         deadline.set(0L)
     }
 
+    fun hasPending(now: Long): Boolean = deadline.get() > now
+
     fun consume(now: Long): Boolean = deadline.getAndSet(0L) > now
 }
 

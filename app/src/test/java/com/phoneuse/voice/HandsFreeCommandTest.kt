@@ -2,6 +2,8 @@ package com.phoneuse.voice
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class HandsFreeCommandTest {
     @Test fun bothEnginesMustAgreeOnOneFinalWord() {
@@ -33,8 +35,9 @@ class HandsFreeCommandTest {
         val window = CommandWindow(false)
         assertNull(window.command("open maps", 50))
         window.afterReply(100)
-        for (words in listOf("Yes sir", "", "Jarvis", "   ")) assertNull(window.command(words, 110))
+        for (words in listOf("Yes sir", "Yes, sir.", "", "Jarvis", "Jarvis,", "   ")) assertNull(window.command(words, 110))
         assertEquals("open maps", window.command("open maps", 200))
+        assertEquals("open Maps.", window.command("Jarvis, open Maps.", 210))
         assertNull(window.command("open maps", 12100))
         window.afterReply(15000)
         assertEquals("go back", window.command("go back", 16000))
@@ -46,6 +49,31 @@ class HandsFreeCommandTest {
         window.afterReply(100)
         assertEquals("go back", window.command("Jarvis go back", 90000))
         assertTrue(stopsListening("Stop listening"))
+        assertTrue(stopsListening("Stop listening."))
         assertFalse(stopsListening("when should I stop listening"))
+    }
+
+    @Test fun platformCandidatePickerSkipsEchoAndLowConfidenceNoise() {
+        assertEquals("open WhatsApp", pickVoiceCommand(listOf("Yes, sir.", "open WhatsApp"), floatArrayOf(0.95f, 0.88f)))
+        assertEquals("scroll down", pickVoiceCommand(listOf("uh", "scroll down"), floatArrayOf(0.08f, 0.90f)))
+        assertNull(pickVoiceCommand(listOf("mumble"), floatArrayOf(0.10f)))
+        assertEquals("check weather", pickVoiceCommand(listOf("Jarvis, check weather"), null))
+    }
+
+    @Test fun offlineGateAndConfidenceFilterRejectAmbientNoiseHallucinations() {
+        val gate = SpeechEnergyGate()
+        val quiet = ShortArray(800) { 60 }
+        repeat(10) { assertFalse(gate.observe(quiet, quiet.size)) }
+        assertFalse(gate.hasRealSpeech())
+        assertNull(evaluateOfflineTokens("or when you do", listOf(0.9, 0.9, 0.9, 0.9), gate.hasRealSpeech()))
+
+        val voice = ShortArray(800) { i -> (3200 * sin(i * 0.25)).roundToInt().toShort() }
+        repeat(4) { assertTrue(gate.observe(voice, voice.size)) }
+        assertTrue(gate.hasRealSpeech())
+
+        assertNull(evaluateOfflineTokens("or when you do", listOf(0.41, 0.38, 0.44, 0.52), hasRealSpeech = true))
+        assertNull(evaluateOfflineTokens("uh", listOf(0.95), hasRealSpeech = true))
+        assertEquals("open maps", evaluateOfflineTokens("open maps", listOf(0.88, 0.91), hasRealSpeech = true))
+        assertEquals("stop listening", evaluateOfflineTokens("stop listening", listOf(0.55, 0.58), hasRealSpeech = true))
     }
 }

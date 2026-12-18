@@ -97,7 +97,7 @@ class HandsFreeSetupActivity : ComponentActivity() {
             rememberMic(false)
             AlertDialog.Builder(this)
                 .setTitle("Use Jarvis hands-free?")
-                .setMessage("While unlocked, listen for Jarvis or use the assistant button. After each successful task, nearby speech can go directly to your assistant and trigger actions. Recognition runs locally. Stop from the notification or change follow-ups in Settings.")
+                .setMessage("While unlocked, listen locally for Jarvis or use the assistant button. Commands use your phone's speech recognition with offline fallback, and follow-ups continue automatically after tasks. Nearby speech can trigger actions. Stop from the notification or change follow-ups in Settings.")
                 .setPositiveButton("Enable Jarvis") { _, _ ->
                     micPrefs.edit().putBoolean("approved", true).apply()
                     requestOrStart()

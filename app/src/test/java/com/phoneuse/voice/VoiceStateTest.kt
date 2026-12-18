@@ -40,6 +40,16 @@ class VoiceStateTest {
         assertFalse(shouldReconnect(8, heard = "", alreadyTried = false, listening = true))
     }
 
+    @Test fun networkFailureFallsBackToOnDeviceOnceWhenAvailable() {
+        val listening = run(VoiceEvent.Start, VoiceEvent.Ready)
+        val start = VoiceStart("en-US", waitSeconds = 6, pauseSeconds = 0, deadlineMs = 60_000L)
+        val fallback = requireNotNull(start.fallbackOnDeviceAfter(2, listening, onDeviceAvailable = true))
+        assertNull(fallback.fallbackOnDeviceAfter(2, listening, onDeviceAvailable = true))
+        assertNull(start.fallbackOnDeviceAfter(2, listening, onDeviceAvailable = false))
+        assertNull(start.fallbackOnDeviceAfter(8, listening, onDeviceAvailable = true))
+        assertNull(start.fallbackOnDeviceAfter(2, listening.reduce(VoiceEvent.Partial("open")), onDeviceAvailable = true))
+    }
+
     private fun run(vararg events: VoiceEvent): VoiceState = events.fold(VoiceState()) { s, e -> s.reduce(e) }
 
     @Test fun reconnectKeepsTheLanguageAndTimingChosenForThisTap() {

@@ -34,6 +34,12 @@ fun submitDockText(
 }
 
 /**
+ * Whether the dock shows only the compact Stop pill while a task runs. Only while the run needs nothing from the
+ * user: a confirmation, a question or a hand-off shows its prompt card.
+ */
+fun dockShowsStopPillOnly(card: DockCard?): Boolean = card == null
+
+/**
  * Whether the dock shows as one line (status and Stop) instead of the full panel (#18). Only while the run needs
  * nothing from the user: a confirmation, a question or a refused instruction brings the full panel back.
  */

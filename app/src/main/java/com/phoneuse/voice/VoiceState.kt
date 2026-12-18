@@ -121,6 +121,18 @@ fun voiceErrorOf(code: Int): VoiceError = when (code) {
 fun shouldReconnect(errorCode: Int, heard: String, alreadyTried: Boolean, listening: Boolean): Boolean =
     errorCode == 11 && heard.isBlank() && !alreadyTried && listening
 
+/**
+ * True when a [VoiceEngine.Service] request failed with a network/server error before any words were heard
+ * and can fall back once to Android's on-device recognizer (API 31+).
+ */
+fun shouldFallbackToOnDevice(
+    errorCode: Int,
+    heard: String,
+    alreadyTriedOnDevice: Boolean,
+    listening: Boolean,
+    onDeviceAvailable: Boolean,
+): Boolean = errorCode in setOf(1, 2, 4, 11) && heard.isBlank() && !alreadyTriedOnDevice && listening && onDeviceAvailable
+
 /** Both recognizers for one tap use the same language and dictation timing. */
 internal data class VoiceStart(
     val languageTag: String,
@@ -128,9 +140,17 @@ internal data class VoiceStart(
     val pauseSeconds: Int,
     val deadlineMs: Long,
     private val reconnected: Boolean = false,
+    private val triedOnDevice: Boolean = false,
 ) {
     fun reconnectAfter(error: Int, state: VoiceState): VoiceStart? =
         if (shouldReconnect(error, state.partial, reconnected, state.listening)) copy(reconnected = true) else null
+
+    fun fallbackOnDeviceAfter(error: Int, state: VoiceState, onDeviceAvailable: Boolean): VoiceStart? =
+        if (shouldFallbackToOnDevice(error, state.partial, triedOnDevice, state.listening, onDeviceAvailable)) {
+            copy(triedOnDevice = true)
+        } else {
+            null
+        }
 }
 
 /**

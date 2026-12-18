@@ -35,6 +35,10 @@ internal object ListeningState {
     fun measure(samples: ShortArray, count: Int) {
         level = speechLevel(samples, count)
     }
+
+    fun measureRms(rmsdB: Float) {
+        level = rmsLevel(rmsdB)
+    }
 }
 
 internal fun speechLevel(samples: ShortArray, count: Int): Float {

@@ -4,18 +4,24 @@ import android.Manifest
 import android.app.*
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.media.MediaPlayer
-import android.os.SystemClock
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.widget.Toast
 import com.phoneuse.R
-import com.phoneuse.app.VoiceTurns
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.Source
+import com.phoneuse.app.VoiceTurns
+import com.phoneuse.app.voiceLanguageNow
 import com.phoneuse.assist.AssistSession
 import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.*
@@ -26,11 +32,13 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
+import java.util.Locale
 
 class HandsFreeService : Service() {
     companion object {
         internal const val BUTTON = "com.phoneuse.action.ASSISTANT_BUTTON"
         private val buttonWake = AssistantWake()
+
         internal fun wakeFromButton() {
             buttonWake.request(SystemClock.elapsedRealtime())
             ListeningState.mute(false)
@@ -51,11 +59,18 @@ class HandsFreeService : Service() {
         private const val CHANNEL = "hands_free"
         private const val MODEL = "vosk-model-small-en-us-0.15"
         private const val RATE = 16000
+        private const val COMMAND_TIMEOUT_MS = 12_000L
+        private const val FOLLOW_UP_SPEECH_MS = 10_000L
+        private const val IDLE_STATUS = "Listening · say Jarvis"
+        private const val FOLLOW_UP_STATUS = "Listening for directions · say Stop listening to end"
+
         private val enabled = MutableStateFlow(false)
         val active = enabled.asStateFlow()
+
         // Each opt-in has its own identity. Disabling it invalidates even a task still finishing.
         private val session = MutableStateFlow<VoiceTurns.Session?>(null)
         internal val followUps = session.asStateFlow()
+
         internal fun keepListening(context: android.content.Context, on: Boolean) {
             context.micPrefs.edit().putBoolean("followUps", on).apply()
             session.value = if (on && active.value) VoiceTurns.Session() else null
@@ -90,6 +105,7 @@ class HandsFreeService : Service() {
         if (intent?.action == BUTTON && unlocked() && !AppGraph.runner.running.value) wakeFromButton()
         if (worker != null) return START_NOT_STICKY
         try {
+            HandsFreeSpeech.reset()
             notices.createNotificationChannel(NotificationChannel(CHANNEL, "Jarvis", NotificationManager.IMPORTANCE_LOW))
             check(allowed())
             status("Preparing offline speech…")
@@ -136,8 +152,10 @@ class HandsFreeService : Service() {
 
     private fun status(message: String) {
         if (lastStatus == message) return
-        val stop = PendingIntent.getService(this, 0, Intent(this, HandsFreeService::class.java).setAction("stop"),
-            PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(
+            this, 0, Intent(this, HandsFreeService::class.java).setAction("stop"),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_widget_mic)
             .setContentTitle("Jarvis · hands-free mode")
@@ -147,9 +165,14 @@ class HandsFreeService : Service() {
             .addAction(Notification.Action.Builder(null, "Stop listening", stop).build())
             .build()
         if (lastStatus == null) {
-            startForeground(7315, notification)
-        } else if (active.value && (android.os.Build.VERSION.SDK_INT < 33 ||
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(7315, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(7315, notification)
+            }
+        } else if (active.value && (Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+        ) {
             notices.notify(7315, notification)
         }
         lastStatus = message
@@ -160,6 +183,7 @@ class HandsFreeService : Service() {
     }
 
     override fun onDestroy() {
+        HandsFreeSpeech.reset()
         buttonWake.clear()
         ListeningState.reset()
         enabled.value = false
@@ -175,15 +199,18 @@ class HandsFreeService : Service() {
 
     private fun unlocked() = power.isInteractive && !lock.isKeyguardLocked && !lock.isDeviceLocked
 
-    private fun ready() = enabled.value && !ListeningState.muted && !dictating && !com.phoneuse.app.ReadAloud.microphoneBlocked() && !AppGraph.runner.running.value &&
+    private fun ready() = enabled.value && !ListeningState.muted && !dictating &&
+        !com.phoneuse.app.ReadAloud.microphoneBlocked() && !AppGraph.runner.running.value &&
         unlocked() && audio.mode == AudioManager.MODE_NORMAL
 
     private suspend fun listen(model: Model, wake: Recognizer, reply: MediaPlayer, keyword: KeywordCheck) {
         var retries = 0
         var interrupted = false
+        var promptedFollowUp = false
         while (currentCoroutineContext().isActive && enabled.value && allowed()) {
             if (!unlocked() || audio.mode != AudioManager.MODE_NORMAL) {
                 buttonWake.clear()
+                promptedFollowUp = false
                 ListeningState.show(ListeningMode.HIDDEN)
                 if (!interrupted) session.value?.let { session.compareAndSet(it, VoiceTurns.Session()) }
                 interrupted = true
@@ -194,6 +221,7 @@ class HandsFreeService : Service() {
             interrupted = false
             if (!ready()) {
                 buttonWake.clear()
+                if (AppGraph.runner.running.value) promptedFollowUp = false
                 val muted = ListeningState.muted && !AppGraph.runner.running.value
                 ListeningState.show(if (muted) ListeningMode.MUTED else ListeningMode.HIDDEN)
                 status(if (muted) "Microphone muted · tap the mic to resume" else "Paused · listening resumes automatically")
@@ -201,7 +229,48 @@ class HandsFreeService : Service() {
                 continue
             }
             try {
-                capture(model, wake, reply, keyword)
+                val token = session.value
+                val conversation = token?.let { AppGraph.runner.followUpConversation(it) }
+                if (conversation == null) promptedFollowUp = false
+
+                // Right after a task finishes, open one active Google/Android SpeechRecognizer follow-up window
+                // before resting in low-power local standby.
+                if (conversation != null && !promptedFollowUp) {
+                    promptedFollowUp = true
+                    ListeningState.show(ListeningMode.FOLLOW_UP)
+                    status(FOLLOW_UP_STATUS)
+                    val dispatched = capturePlatformCommand(model, conversation, token, FOLLOW_UP_SPEECH_MS, ListeningMode.FOLLOW_UP, allowOfflineFallback = false)
+                    if (dispatched) {
+                        promptedFollowUp = false
+                        retries = 0
+                        continue
+                    }
+                    if (!ready() || !allowed() || session.value !== token) continue
+                }
+
+                when (val signal = awaitWakeOrStandby(model, wake, keyword, token, conversation)) {
+                    WakeSignal.WAKE -> {
+                        if (!ready() || !allowed() || session.value !== token) continue
+                        playReply(reply)
+                        if (!ready() || !allowed() || session.value !== token) continue
+                        val mode = if (conversation == null) ListeningMode.COMMAND else ListeningMode.FOLLOW_UP
+                        ListeningState.show(mode)
+                        status(if (conversation == null) "Listening for your command" else FOLLOW_UP_STATUS)
+                        val dispatched = capturePlatformCommand(model, conversation, token, COMMAND_TIMEOUT_MS, mode, allowOfflineFallback = true)
+                        if (dispatched) {
+                            promptedFollowUp = false
+                        } else if (conversation == null && !ListeningState.muted) {
+                            ListeningState.show(ListeningMode.HIDDEN)
+                            status(IDLE_STATUS)
+                        }
+                    }
+                    is WakeSignal.Command -> {
+                        if (dispatchCommand(conversation, token, signal.text)) {
+                            promptedFollowUp = false
+                        }
+                    }
+                    WakeSignal.None -> Unit
+                }
                 retries = 0
             } catch (busy: IllegalStateException) {
                 if (++retries > 5) throw busy
@@ -211,108 +280,229 @@ class HandsFreeService : Service() {
         }
     }
 
-    private suspend fun capture(model: Model, wake: Recognizer, reply: MediaPlayer, keyword: KeywordCheck) {
-        val channel = AudioFormat.CHANNEL_IN_MONO
-        val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minimum = AudioRecord.getMinBufferSize(RATE, channel, encoding)
-        check(minimum > 0)
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, channel, encoding, maxOf(minimum, RATE))
+    private sealed interface WakeSignal {
+        data object WAKE : WakeSignal
+        data class Command(val text: String) : WakeSignal
+        data object None : WakeSignal
+    }
+
+    private suspend fun awaitWakeOrStandby(
+        model: Model,
+        wake: Recognizer,
+        keyword: KeywordCheck,
+        token: VoiceTurns.Session?,
+        conversation: Long?,
+    ): WakeSignal {
+        val recorder = openRecorder() ?: return WakeSignal.None
+        val effects = AudioEffects(recorder.audioSessionId)
         try {
-            Recognizer(model, RATE.toFloat()).use { decoder ->
-                if (!ready() || !allowed()) return
-                val token = session.value
-                val conversation = token?.let { AppGraph.runner.followUpConversation(it) }
+            val decoder = if (conversation != null) {
+                Recognizer(model, RATE.toFloat()).apply {
+                    setWords(true)
+                    setEndpointerDelays(5.0f, 0.75f, 15.0f)
+                }
+            } else {
+                null
+            }
+            try {
+                if (!ready() || !allowed() || session.value !== token) return WakeSignal.None
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 wake.reset()
                 keyword.reset()
                 var trigger = JarvisWake()
-                val window = CommandWindow(conversation != null)
-                val idle = "Listening · say Jarvis"
-                val direct = "Listening for directions · say Stop listening to end"
+                val gate = SpeechEnergyGate()
                 ListeningState.show(if (conversation == null) ListeningMode.HIDDEN else ListeningMode.FOLLOW_UP)
-                status(if (conversation == null) idle else direct)
+                status(if (conversation == null) IDLE_STATUS else FOLLOW_UP_STATUS)
                 val buffer = ShortArray(RATE / 20)
                 var frames = 0
-                var accepting = conversation != null
                 while (currentCoroutineContext().isActive && ready() && session.value === token) {
-                    if (frames++ % 20 == 0 && !allowed()) return
+                    if (frames++ % 20 == 0 && !allowed()) return WakeSignal.None
                     val n = recorder.read(buffer, 0, buffer.size)
                     check(n > 0)
                     val now = SystemClock.elapsedRealtime()
-                    val button = buttonWake.consume(now)
-                    var confirmed = false
-                    if (!button && !window.listening(now)) {
-                        if (keyword.detected(buffer, n)) trigger.keyword(now)
-                        if (wake.acceptWaveForm(buffer, n)) {
-                            val result = JSONObject(wake.result)
-                            val word = result.optJSONArray("result")?.optJSONObject(0)
-                            confirmed = trigger.confirm(result.optString("text"), word?.optDouble("conf") ?: 0.0,
-                                (word?.optDouble("end") ?: 0.0) - (word?.optDouble("start") ?: 0.0), now)
+                    if (buttonWake.consume(now)) return WakeSignal.WAKE
+
+                    if (keyword.detected(buffer, n)) trigger.keyword(now)
+                    if (wake.acceptWaveForm(buffer, n)) {
+                        val result = JSONObject(wake.result)
+                        val word = result.optJSONArray("result")?.optJSONObject(0)
+                        val confirmed = trigger.confirm(
+                            result.optString("text"),
+                            word?.optDouble("conf") ?: 0.0,
+                            (word?.optDouble("end") ?: 0.0) - (word?.optDouble("start") ?: 0.0),
+                            now,
+                        )
+                        if (confirmed) return WakeSignal.WAKE
+                    }
+
+                    if (decoder != null) {
+                        ListeningState.measure(buffer, n)
+                        gate.observe(buffer, n)
+                        if (decoder.acceptWaveForm(buffer, n)) {
+                            val (text, confs) = parseVoskResult(decoder.result)
+                            val hasSpeech = gate.hasRealSpeech()
+                            gate.resetUtterance()
+                            val command = evaluateOfflineTokens(text, confs, hasSpeech)
+                            if (command != null) return WakeSignal.Command(command)
                         }
                     }
-                    if (button || confirmed) {
-                        // Close capture during playback. The speaker must never become the next instruction.
-                        recorder.stop()
-                        if (!ready() || !allowed() || session.value !== token) return
-                        ListeningState.show(ListeningMode.REPLY)
-                        reply.start()
-                        status("Yes, sir · listening after the reply")
-                        try {
-                            while (reply.isPlaying) delay(15)
-                        } finally {
-                            if (reply.isPlaying) {
-                                reply.pause()
-                                reply.seekTo(0)
-                            }
-                        }
-                        if (!ready() || !allowed() || session.value !== token) return
-                        decoder.reset()
-                        wake.reset()
-                        keyword.reset()
-                        trigger = JarvisWake()
-                        recorder.startRecording()
-                        check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                        window.afterReply(SystemClock.elapsedRealtime())
-                        accepting = true
-                        ListeningState.show(if (conversation == null) ListeningMode.COMMAND else ListeningMode.FOLLOW_UP)
-                        status(if (conversation == null) "Listening for your command" else direct)
-                        continue
-                    }
-                    if (!window.listening(now)) {
-                        if (accepting) {
-                            decoder.reset()
-                            ListeningState.show(ListeningMode.HIDDEN)
-                            status(idle)
-                            accepting = false
-                        }
-                        continue
-                    }
-                    ListeningState.measure(buffer, n)
-                    if (!decoder.acceptWaveForm(buffer, n)) continue
-                    val command = window.command(JSONObject(decoder.result).optString("text"), now) ?: continue
-                    ListeningState.show(ListeningMode.HIDDEN)
-                    recorder.stop()
-                    withContext(Dispatchers.Main.immediate) {
-                        if (!ready() || !allowed() || session.value !== token) return@withContext
-                        if (stopsListening(command)) {
-                            rememberMic(false)
-                            stopSelf()
-                            return@withContext
-                        }
-                        if (conversation != token?.let { AppGraph.runner.followUpConversation(it) }) return@withContext
-                        if (AssistSession.currentBlocker() == null) {
-                            AppGraph.runner.send(conversation, command, Source.ASSIST, voiceSession = token)
-                        }
-                    }
-                    return
                 }
+                return WakeSignal.None
+            } finally {
+                decoder?.close()
             }
         } finally {
-            if (!ListeningState.muted) ListeningState.show(ListeningMode.HIDDEN)
+            effects.close()
+            runCatching {
+                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+            }
+            recorder.release()
+            if (!ListeningState.muted && conversation == null) ListeningState.show(ListeningMode.HIDDEN)
+        }
+    }
+
+    private suspend fun playReply(reply: MediaPlayer) {
+        ListeningState.show(ListeningMode.REPLY)
+        runCatching { reply.seekTo(0) }
+        reply.start()
+        status("Yes, sir · listening after the reply")
+        try {
+            while (reply.isPlaying) delay(15)
+        } finally {
+            if (reply.isPlaying) {
+                reply.pause()
+                reply.seekTo(0)
+            }
+        }
+        // Let the speaker tail decay so the microphone does not capture "Yes, sir".
+        delay(80)
+    }
+
+    private suspend fun capturePlatformCommand(
+        model: Model,
+        conversation: Long?,
+        token: VoiceTurns.Session?,
+        timeoutMs: Long,
+        mode: ListeningMode,
+        allowOfflineFallback: Boolean,
+    ): Boolean {
+        val languageTag = speechLanguageTag(AppGraph.voiceLanguageNow(), Locale.getDefault())
+        val result = HandsFreeSpeech.capture(this, languageTag, timeoutMs) {
+            ready() && allowed() && session.value === token &&
+                !buttonWake.hasPending(SystemClock.elapsedRealtime())
+        }
+        when (result) {
+            is SpeechCaptureResult.Command -> return dispatchCommand(conversation, token, result.text)
+            SpeechCaptureResult.NoSpeech -> return false
+            is SpeechCaptureResult.Fallback -> {
+                if (!allowOfflineFallback || !ready() || !allowed() || session.value !== token) return false
+                val offline = captureOfflineCommand(model, token, mode) ?: return false
+                return dispatchCommand(conversation, token, offline)
+            }
+        }
+    }
+
+    private suspend fun captureOfflineCommand(
+        model: Model,
+        token: VoiceTurns.Session?,
+        mode: ListeningMode,
+    ): String? {
+        val recorder = openRecorder() ?: return null
+        val effects = AudioEffects(recorder.audioSessionId)
+        try {
+            Recognizer(model, RATE.toFloat()).use { decoder ->
+                decoder.setWords(true)
+                decoder.setEndpointerDelays(5.0f, 0.75f, 12.0f)
+                if (!ready() || !allowed() || session.value !== token) return null
+                recorder.startRecording()
+                check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                ListeningState.show(mode)
+                val gate = SpeechEnergyGate()
+                val window = CommandWindow(false).apply { afterReply(SystemClock.elapsedRealtime()) }
+                val buffer = ShortArray(RATE / 20)
+                var frames = 0
+                while (currentCoroutineContext().isActive && ready() && session.value === token) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (!window.listening(now) || buttonWake.hasPending(now)) break
+                    if (frames++ % 20 == 0 && !allowed()) return null
+                    val n = recorder.read(buffer, 0, buffer.size)
+                    check(n > 0)
+                    ListeningState.measure(buffer, n)
+                    gate.observe(buffer, n)
+                    if (!decoder.acceptWaveForm(buffer, n)) continue
+                    val (text, confs) = parseVoskResult(decoder.result)
+                    val hasSpeech = gate.hasRealSpeech()
+                    gate.resetUtterance()
+                    val cmd = evaluateOfflineTokens(text, confs, hasSpeech)
+                    if (cmd != null) return cmd
+                }
+                if (ready() && allowed() && session.value === token && gate.hasRealSpeech()) {
+                    val (text, confs) = parseVoskResult(decoder.finalResult)
+                    return evaluateOfflineTokens(text, confs, hasRealSpeech = true)
+                }
+                return null
+            }
+        } finally {
+            effects.close()
+            runCatching {
+                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+            }
             recorder.release()
         }
     }
 
+    private suspend fun dispatchCommand(conversation: Long?, token: VoiceTurns.Session?, command: String): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            if (!ready() || !allowed() || session.value !== token) return@withContext false
+            if (stopsListening(command)) {
+                stopListening(this@HandsFreeService)
+                return@withContext true
+            }
+            if (conversation != token?.let { AppGraph.runner.followUpConversation(it) }) return@withContext false
+            ListeningState.show(ListeningMode.HIDDEN)
+            if (AssistSession.currentBlocker() == null) {
+                AppGraph.runner.send(conversation, command, Source.ASSIST, voiceSession = token)
+            }
+            true
+        }
+
+    private fun openRecorder(): AudioRecord? {
+        val channel = AudioFormat.CHANNEL_IN_MONO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val minimum = AudioRecord.getMinBufferSize(RATE, channel, encoding)
+        check(minimum > 0)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
+        return AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, channel, encoding, maxOf(minimum, RATE))
+    }
+
+    private fun parseVoskResult(rawJson: String): Pair<String, List<Double>> {
+        val obj = JSONObject(rawJson)
+        val text = obj.optString("text")
+        val arr = obj.optJSONArray("result")
+        val confs = if (arr != null) {
+            List(arr.length()) { idx -> arr.optJSONObject(idx)?.optDouble("conf", 1.0) ?: 1.0 }
+        } else {
+            emptyList()
+        }
+        return text to confs
+    }
+
+    private class AudioEffects(sessionId: Int) : AutoCloseable {
+        private val suppressor = if (NoiseSuppressor.isAvailable()) {
+            runCatching { NoiseSuppressor.create(sessionId)?.apply { enabled = true } }.getOrNull()
+        } else null
+        private val canceler = if (AcousticEchoCanceler.isAvailable()) {
+            runCatching { AcousticEchoCanceler.create(sessionId)?.apply { enabled = true } }.getOrNull()
+        } else null
+        private val gain = if (AutomaticGainControl.isAvailable()) {
+            runCatching { AutomaticGainControl.create(sessionId)?.apply { enabled = true } }.getOrNull()
+        } else null
+
+        override fun close() {
+            runCatching { suppressor?.release() }
+            runCatching { canceler?.release() }
+            runCatching { gain?.release() }
+        }
+    }
 }
