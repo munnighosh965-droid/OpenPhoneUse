@@ -181,6 +181,7 @@ class VoiceRecognizer(
 
     private fun emit(event: VoiceEvent) {
         _state.value = _state.value.reduce(event)
+        HandsFreeService.dictation(this, _state.value.listening || _state.value.phase == VoicePhase.PROCESSING)
     }
 
     private inner class Listener(private val id: Int, private val start: VoiceStart) : RecognitionListener {

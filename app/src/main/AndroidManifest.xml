@@ -8,6 +8,8 @@
          through the screen instead, and phone.Declared leaves out the tools that would need them. -->
     <!-- In-app voice input (SpeechRecognizer without the system dialog). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -82,6 +84,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service android:name=".voice.HandsFreeService" android:exported="false" android:foregroundServiceType="microphone" />
 
         <service
             android:name=".service.PhoneUseAccessibilityService"

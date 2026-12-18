@@ -4,6 +4,14 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.11]
+
+Enable Android Accessibility for OpenPhoneUse, then open Settings → Display and voice → Always-on mic. Allow microphone and notifications. Say “Hey Phone, open maps” in one English sentence while unlocked. Use Stop listening in the notification to switch it off. Speech recognition is local. Your configured assistant receives matched commands. Nearby voices can trigger actions.
+
+This fork has its own signing key. Back up your data before removing an incompatible upstream installation.
+
+### Other changes from upstream
+
 - OpenCode Go and Zen work as an **Other (OpenAI-compatible)** server. A chat request now carries the per-conversation `x-opencode-session` header those gateways require, so it answers instead of failing with `400 MissingSessionID`.
 - Tap the search summary under an answer to see the queries and cited pages. Searches with the same queries share a heading. Pages already listed on a results card stay on the card. When there are no other citations, the summary shows just the search count and opens the queries if available. When the sheet lists pages, the source count includes all distinct citations in the answer. Pages without a matching search appear under "Sources cited". (#36)
 - Source links on results cards now open even when the address starts with uppercase `HTTPS://`. A link without a title shows its site name.

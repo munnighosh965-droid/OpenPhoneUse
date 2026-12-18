@@ -326,6 +326,11 @@ fun SettingsScreen(
                 ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
                 ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
                 ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT })
+                com.phoneuse.voice.HandsFreeSetting { active, change ->
+                    SwitchRow(tr("Always-on mic · Accessibility", "항상 듣기 · 접근성"),
+                        tr("Say “Hey Phone, open maps” in English while unlocked. Speech stays on device. Commands go to your assistant. Anyone nearby can trigger actions. Uses extra battery.",
+                            "잠금 해제 중 영어로 “Hey Phone, open maps”라고 말하세요. 기기에서 음성을 인식하고 명령을 비서에 보냅니다. 주변 사람도 실행할 수 있으며 배터리 사용량이 늘어납니다."), active, onChange = change)
+                }
                 com.phoneuse.voice.AlarmVoiceSetting { enabled, change ->
                     SwitchRow(tr("Voice approval for alarms", "알람 음성 승인"),
                         tr("Reads alarms aloud, then listens for “approve alarm” or “cancel” for 5 seconds. Anyone nearby could answer. Requires offline speech and the phone speaker.",

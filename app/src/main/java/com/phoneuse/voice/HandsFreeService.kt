@@ -1,0 +1,177 @@
+package com.phoneuse.voice
+
+import android.Manifest
+import android.app.*
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.PowerManager
+import android.widget.Toast
+import com.phoneuse.R
+import com.phoneuse.app.AppGraph
+import com.phoneuse.app.Source
+import com.phoneuse.assist.AssistSession
+import com.phoneuse.service.PhoneUseAccessibilityService
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import java.io.File
+import java.util.zip.ZipInputStream
+
+class HandsFreeService : Service() {
+    companion object {
+        private const val CHANNEL = "hands_free"
+        private const val MODEL = "vosk-model-small-en-us-0.15"
+        private const val RATE = 16000
+        private val enabled = MutableStateFlow(false)
+        val active = enabled.asStateFlow()
+        private val microphone = Mutex()
+        private val manual = mutableSetOf<VoiceRecognizer>()
+        @Volatile private var dictating = false
+
+        // VoiceRecognizer calls this on the main thread, including on cancellation.
+        internal fun dictation(owner: VoiceRecognizer, busy: Boolean) {
+            if (busy) manual.add(owner) else manual.remove(owner)
+            dictating = manual.isNotEmpty()
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val power by lazy { checkNotNull(getSystemService(PowerManager::class.java)) }
+    private val lock by lazy { checkNotNull(getSystemService(KeyguardManager::class.java)) }
+    private val audio by lazy { checkNotNull(getSystemService(AudioManager::class.java)) }
+    private val notices by lazy { checkNotNull(getSystemService(NotificationManager::class.java)) }
+    private var worker: Job? = null
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "stop") {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (worker != null) return START_NOT_STICKY
+        try {
+            notices.createNotificationChannel(NotificationChannel(CHANNEL, "Hey Phone", NotificationManager.IMPORTANCE_LOW))
+            check(allowed())
+            val stop = PendingIntent.getService(this, 0, Intent(this, HandsFreeService::class.java).setAction("stop"),
+                PendingIntent.FLAG_IMMUTABLE)
+            val notification = Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_widget_mic)
+                .setContentTitle("Hey Phone · hands-free mode")
+                .setContentText("Listens when unlocked and idle")
+                .setOngoing(true)
+                .addAction(Notification.Action.Builder(null, "Stop listening", stop).build())
+                .build()
+            startForeground(7315, notification)
+            enabled.value = true
+            worker = scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        microphone.withLock {
+                            Model(modelPath()).use { model ->
+                                while (isActive && allowed()) {
+                                    if (ready()) capture(model)
+                                    delay(350)
+                                }
+                            }
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    failed()
+                } catch (failure: LinkageError) {
+                    failed()
+                } finally {
+                    stopSelf()
+                }
+            }
+        } catch (failure: RuntimeException) {
+            failed()
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun failed() {
+        Toast.makeText(this, "Hey Phone stopped. Check microphone, notifications and free storage.", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onDestroy() {
+        enabled.value = false
+        scope.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+
+    private fun allowed() = PhoneUseAccessibilityService.connected.value &&
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+        notices.areNotificationsEnabled() && notices.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    private fun ready() = !dictating && !AppGraph.runner.running.value && power.isInteractive &&
+        !lock.isKeyguardLocked && !lock.isDeviceLocked && audio.mode == AudioManager.MODE_NORMAL
+
+    private suspend fun capture(model: Model) {
+        val channel = AudioFormat.CHANNEL_IN_MONO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val minimum = AudioRecord.getMinBufferSize(RATE, channel, encoding)
+        check(minimum > 0)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, channel, encoding, maxOf(minimum, RATE))
+        try {
+            Recognizer(model, RATE.toFloat()).use { decoder ->
+                if (!ready() || !allowed()) return
+                recorder.startRecording()
+                check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                val buffer = ShortArray(RATE / 10)
+                var frames = 0
+                while (currentCoroutineContext().isActive && ready()) {
+                    if (frames++ % 10 == 0 && !allowed()) return
+                    val n = recorder.read(buffer, 0, buffer.size)
+                    check(n > 0)
+                    if (!decoder.acceptWaveForm(buffer, n)) continue
+                    val command = handsFreeCommand(JSONObject(decoder.result).optString("text")) ?: continue
+                    recorder.stop()
+                    withContext(Dispatchers.Main.immediate) {
+                        if (ready() && allowed() && AssistSession.currentBlocker() == null) {
+                            AppGraph.runner.send(null, command, Source.ASSIST)
+                        }
+                    }
+                    return
+                }
+            }
+        } finally {
+            recorder.release()
+        }
+    }
+
+    // Install atomically so a stopped first launch can safely be retried.
+    private suspend fun modelPath(): String {
+        val target = File(noBackupFilesDir, MODEL)
+        if (target.isDirectory) return target.path
+        val temp = File(noBackupFilesDir, "$MODEL.partial")
+        temp.deleteRecursively()
+        ZipInputStream(assets.open("$MODEL.zip")).use { zip ->
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory) continue
+                val file = File(temp, entry.name.removePrefix("$MODEL/"))
+                check(file.canonicalPath.startsWith(temp.canonicalPath + File.separator))
+                file.parentFile?.mkdirs()
+                file.outputStream().use { zip.copyTo(it) }
+            }
+        }
+        check(temp.renameTo(target))
+        return target.path
+    }
+}
