@@ -6,7 +6,7 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [0.0.11]
 
-Enable Android Accessibility for OpenPhoneUse, then open Settings → Display and voice → Always-on mic. Allow microphone and notifications. Say “Hey Phone, open maps” in one English sentence while unlocked. Use Stop listening in the notification to switch it off. Speech recognition is local. Your configured assistant receives matched commands. Nearby voices can trigger actions.
+Enable Android Accessibility for OpenPhoneUse, then open Settings → Display and voice → Always-on mic. Allow microphone and notifications. Say “OK Computer, open maps” in one English sentence while unlocked. Use Stop listening in the notification to switch it off. Speech recognition is local. Your configured assistant receives matched commands. Nearby voices can trigger actions.
 
 This fork has its own signing key. Back up your data before removing an incompatible upstream installation.
 

@@ -60,13 +60,13 @@ class HandsFreeService : Service() {
         }
         if (worker != null) return START_NOT_STICKY
         try {
-            notices.createNotificationChannel(NotificationChannel(CHANNEL, "Hey Phone", NotificationManager.IMPORTANCE_LOW))
+            notices.createNotificationChannel(NotificationChannel(CHANNEL, "OK Computer", NotificationManager.IMPORTANCE_LOW))
             check(allowed())
             val stop = PendingIntent.getService(this, 0, Intent(this, HandsFreeService::class.java).setAction("stop"),
                 PendingIntent.FLAG_IMMUTABLE)
             val notification = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_widget_mic)
-                .setContentTitle("Hey Phone · hands-free mode")
+                .setContentTitle("OK Computer · hands-free mode")
                 .setContentText("Listens when unlocked and idle")
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "Stop listening", stop).build())
@@ -103,7 +103,7 @@ class HandsFreeService : Service() {
     }
 
     private fun failed() {
-        Toast.makeText(this, "Hey Phone stopped. Check microphone, notifications and free storage.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "OK Computer stopped. Check microphone, notifications and free storage.", Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
@@ -117,7 +117,7 @@ class HandsFreeService : Service() {
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
         notices.areNotificationsEnabled() && notices.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
-    private fun ready() = !dictating && !AppGraph.runner.running.value && power.isInteractive &&
+    private fun ready() = !dictating && !com.phoneuse.app.ReadAloud.speaking.value && !AppGraph.runner.running.value && power.isInteractive &&
         !lock.isKeyguardLocked && !lock.isDeviceLocked && audio.mode == AudioManager.MODE_NORMAL
 
     private suspend fun capture(model: Model) {

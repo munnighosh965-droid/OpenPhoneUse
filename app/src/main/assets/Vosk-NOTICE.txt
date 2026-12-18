@@ -1,0 +1,1 @@
+vosk-model-small-en-us-0.15, Copyright 2020 Alpha Cephei Inc. Apache License 2.0. https://alphacephei.com/vosk/models
