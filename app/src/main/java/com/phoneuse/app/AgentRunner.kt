@@ -150,6 +150,12 @@ class AgentRunner(
     private val runSlot = RunSlot()
     val running: StateFlow<Boolean> = runSlot.running
 
+    // Only the listener that submitted the last successful turn can continue its chat.
+    private val voiceTurns = VoiceTurns()
+
+    fun followUpConversation(session: VoiceTurns.Session): Long? =
+        if (running.value) null else voiceTurns.conversation(session)
+
     private val _activeConversation = MutableStateFlow<Long?>(null)
 
     /** The conversation of the current run, or of the last run once it ended. */
@@ -268,6 +274,7 @@ class AgentRunner(
         suggested: Boolean = false,
         /** No "already running" toast: a routine firing in the background defers its run by itself. */
         quiet: Boolean = source == Source.ROUTINE,
+        voiceSession: VoiceTurns.Session? = null,
     ): Boolean {
         if (source == Source.ASSIST && PhoneUseAccessibilityService.instance?.overlay == null) {
             if (!quiet) toast(if (running.value) tr("Already running", "이미 실행 중이에요") else NO_SERVICE)
@@ -277,7 +284,9 @@ class AgentRunner(
         var overlay: OverlaySession? = null
         // Atomic: the slot is taken and the job published together, and an older run's completion frees the slot
         // only for its own job, so it can never free (or reset) this run while it is starting.
+        val state = RunState(RunSteps { _liveSteps.value = it })
         val launched = runSlot.claim {
+            voiceTurns.start()
             finishing = false
             runSource = source
             _currentTask.value = text.trim()
@@ -285,7 +294,7 @@ class AgentRunner(
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
-            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested) }
+            scope.launch(start = CoroutineStart.LAZY) { run(state, conversationId, text, source, o, files, routine, suggested) }
                 .also { job = it }
         }
         if (launched == null) {
@@ -296,8 +305,10 @@ class AgentRunner(
         ReadAloud.stop()
         val started = overlay!!
         // The run's end, or a job cancelled before its body ever ran: reset state, release the overlay, free the slot.
-        launched.invokeOnCompletion {
+        launched.invokeOnCompletion { cause ->
             runSlot.release(launched) {
+                voiceTurns.finish(voiceSession, state.conversation, state.outcome,
+                    interrupted = cause != null || state.cancelled || state.serviceLost.get())
                 started.releaseNow()
                 rawStream = ""
                 _streamingText.value = ""
@@ -329,6 +340,7 @@ class AgentRunner(
     }
 
     private suspend fun run(
+        st: RunState,
         conversationId: Long?,
         text: String,
         source: Source,
@@ -341,7 +353,6 @@ class AgentRunner(
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
         // while this cleanup sat at the end of the very large body, so nothing was saved, the chat never came
         // back and the running-task notification stayed.
-        val st = RunState(RunSteps { _liveSteps.value = it })
         try {
             runBody(st, conversationId, text, source, overlay, attachments, routine, suggested)
         } finally {

@@ -1,8 +1,13 @@
 package com.phoneuse.voice
 
-/** Require the wake phrase and task together. Never arm the next bystander's sentence. */
-internal fun handsFreeCommand(transcript: String): String? {
+private val wakePhrase = Regex("^ok(?:ay)? computer(?:\\s+|$)", RegexOption.IGNORE_CASE)
+
+/** A wake phrase alone never authorizes the next utterance. */
+internal fun handsFreeCommand(transcript: String, followUp: Boolean = false): String? {
     val words = transcript.trim()
-    val prefix = listOf("ok computer ", "okay computer ").firstOrNull { words.startsWith(it, ignoreCase = true) } ?: return null
-    return words.drop(prefix.length).trim().ifEmpty { null }
+    val prefix = wakePhrase.find(words)
+    if (prefix == null && !followUp) return null
+    return words.drop(prefix?.value?.length ?: 0).trim().ifEmpty { null }
 }
+
+internal fun stopsListening(command: String) = command.equals("stop listening", ignoreCase = true)

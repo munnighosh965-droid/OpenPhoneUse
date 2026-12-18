@@ -36,8 +36,10 @@
 
 1. [Install the latest signed APK](https://github.com/munnighosh965-droid/OpenPhoneUse/releases/latest/download/OpenPhoneUse.apk), configure your assistant and enable OpenPhoneUse in Android Accessibility. This fork uses its own signing key and the same app ID as upstream. Back up your data before uninstalling a differently signed build.
 2. In **Settings → Display and voice**, enable **Always-on mic · Accessibility** and allow microphone access and notifications.
-3. Say **“OK Computer, open maps”** in one continuous English sentence. Wait for the task to finish, then use the wake phrase again. The first start takes a moment to unpack the model.
-4. Tap **Stop listening** in the notification or turn the switch off. After process termination or a reboot, enable it again manually.
+3. Turn on **Keep listening after tasks** for direct follow-ups. Say **“OK Computer, open maps”** in one English sentence. Once the notification says **Listening for directions**, say **“zoom in”**, then **“show satellite view”** after the next task finishes. Each turn uses the same conversation. There is no idle timeout.
+4. Say **“stop listening”** during follow-ups, use the notification’s **Stop listening** button, or turn off the mic switch. The spoken stop command is handled locally. Enable both switches again after restarting the service.
+
+Without the follow-up switch, use “OK Computer” for every command. Locking the phone, taking a call, starting an unrelated task, or ending a task unsuccessfully resets direct follow-ups. Say “OK Computer” with the next command to start again. While direct follow-ups are active, all recognized speech can be submitted to the assistant, including background conversation.
 
 The microphone pauses while locked, during calls, in-app dictation and active tasks. Listening uses extra battery. Anyone nearby or a recording can trigger a command. The wake phrase does not identify the speaker. Only enable this in a trusted environment.
 

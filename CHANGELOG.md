@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.12]
+
+- In Settings → Display and voice, enable **Always-on mic** and then **Keep listening after tasks**. Say “OK Computer, open maps” once. When the task finishes, say “zoom in” directly. Continue in the same chat without tapping the mic or repeating the wake phrase.
+- The notification shows when the mic is ready. Say “stop listening” during follow-ups or use the notification to turn it off. Speech is recognized locally. Nearby speech can be sent to your assistant and trigger actions.
+- Locking the phone, taking a call, an unrelated task, a cancellation or a failure requires the wake phrase again. The mic retries brief recording conflicts automatically.
+- Signed with the same key as this fork’s v0.0.11.
+
 ## [0.0.11]
 
 Enable Android Accessibility for OpenPhoneUse, then open Settings → Display and voice → Always-on mic. Allow microphone and notifications. Say “OK Computer, open maps” in one English sentence while unlocked. Use Stop listening in the notification to switch it off. Speech recognition is local. Your configured assistant receives matched commands. Nearby voices can trigger actions.

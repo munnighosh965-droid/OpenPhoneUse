@@ -330,6 +330,13 @@ fun SettingsScreen(
                     SwitchRow(tr("Always-on mic · Accessibility", "항상 듣기 · 접근성"),
                         tr("Say “OK Computer, open maps” in English while unlocked. Speech stays on device. Commands go to your assistant. Anyone nearby can trigger actions. Uses extra battery.",
                             "잠금 해제 중 영어로 “OK Computer, open maps”라고 말하세요. 기기에서 음성을 인식하고 명령을 비서에 보냅니다. 주변 사람도 실행할 수 있으며 배터리 사용량이 늘어납니다."), active, onChange = change)
+                    if (active) {
+                        val session by com.phoneuse.voice.HandsFreeService.followUps.collectAsState()
+                        SwitchRow(tr("Keep listening after tasks", "작업 후 계속 듣기"),
+                            tr("Say OK Computer once. After each successful task, speak directly in the same chat. Nearby speech can trigger actions. Say “stop listening” to turn off the mic.",
+                                "처음에만 OK Computer라고 말하세요. 작업이 완료되면 같은 대화에서 바로 다음 지시를 말할 수 있습니다. 주변 음성도 명령으로 인식될 수 있습니다. “stop listening”으로 마이크를 끄세요."),
+                            session != null, onChange = { com.phoneuse.voice.HandsFreeService.keepListening(it) })
+                    }
                 }
                 com.phoneuse.voice.AlarmVoiceSetting { enabled, change ->
                     SwitchRow(tr("Voice approval for alarms", "알람 음성 승인"),

@@ -11,6 +11,7 @@ import android.media.MediaRecorder
 import android.os.PowerManager
 import android.widget.Toast
 import com.phoneuse.R
+import com.phoneuse.app.VoiceTurns
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.Source
 import com.phoneuse.assist.AssistSession
@@ -33,6 +34,13 @@ class HandsFreeService : Service() {
         private const val RATE = 16000
         private val enabled = MutableStateFlow(false)
         val active = enabled.asStateFlow()
+        // Each opt-in has its own identity. Disabling it invalidates even a task still finishing.
+        private val session = MutableStateFlow<VoiceTurns.Session?>(null)
+        internal val followUps = session.asStateFlow()
+        internal fun keepListening(on: Boolean) {
+            session.value = if (on && active.value) VoiceTurns.Session() else null
+        }
+
         private val microphone = Mutex()
         private val manual = mutableSetOf<VoiceRecognizer>()
         @Volatile private var dictating = false
@@ -62,25 +70,37 @@ class HandsFreeService : Service() {
         try {
             notices.createNotificationChannel(NotificationChannel(CHANNEL, "OK Computer", NotificationManager.IMPORTANCE_LOW))
             check(allowed())
-            val stop = PendingIntent.getService(this, 0, Intent(this, HandsFreeService::class.java).setAction("stop"),
-                PendingIntent.FLAG_IMMUTABLE)
-            val notification = Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_widget_mic)
-                .setContentTitle("OK Computer · hands-free mode")
-                .setContentText("Listens when unlocked and idle")
-                .setOngoing(true)
-                .addAction(Notification.Action.Builder(null, "Stop listening", stop).build())
-                .build()
-            startForeground(7315, notification)
+            status("Preparing offline speech…")
             enabled.value = true
             worker = scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
                         microphone.withLock {
                             Model(modelPath()).use { model ->
+                                var retries = 0
+                                var interrupted = false
                                 while (isActive && allowed()) {
-                                    if (ready()) capture(model)
-                                    delay(350)
+                                    if (!unlocked() || audio.mode != AudioManager.MODE_NORMAL) {
+                                        if (!interrupted) session.value?.let { session.compareAndSet(it, VoiceTurns.Session()) }
+                                        interrupted = true
+                                        status("Paused · unlock and say OK Computer again")
+                                        delay(500)
+                                        continue
+                                    }
+                                    interrupted = false
+                                    if (!ready()) {
+                                        status("Paused · listening resumes automatically")
+                                        delay(150)
+                                        continue
+                                    }
+                                    try {
+                                        capture(model)
+                                        retries = 0
+                                    } catch (busy: IllegalStateException) {
+                                        if (++retries > 5) throw busy
+                                        status("Microphone busy · retrying")
+                                        delay(500L * retries)
+                                    }
                                 }
                             }
                         }
@@ -102,12 +122,36 @@ class HandsFreeService : Service() {
         return START_NOT_STICKY
     }
 
+    private var lastStatus: String? = null
+
+    private fun status(message: String) {
+        if (lastStatus == message) return
+        val stop = PendingIntent.getService(this, 0, Intent(this, HandsFreeService::class.java).setAction("stop"),
+            PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_widget_mic)
+            .setContentTitle("OK Computer · hands-free mode")
+            .setContentText(message)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Stop listening", stop).build())
+            .build()
+        if (lastStatus == null) {
+            startForeground(7315, notification)
+        } else if (active.value && (android.os.Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
+            notices.notify(7315, notification)
+        }
+        lastStatus = message
+    }
+
     private fun failed() {
         Toast.makeText(this, "OK Computer stopped. Check microphone, notifications and free storage.", Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
         enabled.value = false
+        session.value = null
         scope.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
@@ -117,8 +161,10 @@ class HandsFreeService : Service() {
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
         notices.areNotificationsEnabled() && notices.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
-    private fun ready() = !dictating && !com.phoneuse.app.ReadAloud.speaking.value && !AppGraph.runner.running.value && power.isInteractive &&
-        !lock.isKeyguardLocked && !lock.isDeviceLocked && audio.mode == AudioManager.MODE_NORMAL
+    private fun unlocked() = power.isInteractive && !lock.isKeyguardLocked && !lock.isDeviceLocked
+
+    private fun ready() = !dictating && !com.phoneuse.app.ReadAloud.speaking.value && !AppGraph.runner.running.value &&
+        unlocked() && audio.mode == AudioManager.MODE_NORMAL
 
     private suspend fun capture(model: Model) {
         val channel = AudioFormat.CHANNEL_IN_MONO
@@ -130,20 +176,30 @@ class HandsFreeService : Service() {
         try {
             Recognizer(model, RATE.toFloat()).use { decoder ->
                 if (!ready() || !allowed()) return
+                val token = session.value
+                val conversation = token?.let { AppGraph.runner.followUpConversation(it) }
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                status(if (conversation == null) "Listening · say OK Computer and a command"
+                    else "Listening for directions · say Stop listening to end")
                 val buffer = ShortArray(RATE / 10)
                 var frames = 0
-                while (currentCoroutineContext().isActive && ready()) {
+                while (currentCoroutineContext().isActive && ready() && session.value === token) {
                     if (frames++ % 10 == 0 && !allowed()) return
                     val n = recorder.read(buffer, 0, buffer.size)
                     check(n > 0)
                     if (!decoder.acceptWaveForm(buffer, n)) continue
-                    val command = handsFreeCommand(JSONObject(decoder.result).optString("text")) ?: continue
+                    val command = handsFreeCommand(JSONObject(decoder.result).optString("text"), conversation != null) ?: continue
                     recorder.stop()
                     withContext(Dispatchers.Main.immediate) {
-                        if (ready() && allowed() && AssistSession.currentBlocker() == null) {
-                            AppGraph.runner.send(null, command, Source.ASSIST)
+                        if (!ready() || !allowed() || session.value !== token) return@withContext
+                        if (stopsListening(command)) {
+                            stopSelf()
+                            return@withContext
+                        }
+                        if (conversation != token?.let { AppGraph.runner.followUpConversation(it) }) return@withContext
+                        if (AssistSession.currentBlocker() == null) {
+                            AppGraph.runner.send(conversation, command, Source.ASSIST, voiceSession = token)
                         }
                     }
                     return
