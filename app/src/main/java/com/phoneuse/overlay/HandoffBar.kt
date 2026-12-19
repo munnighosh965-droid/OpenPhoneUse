@@ -44,7 +44,6 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
-import com.phoneuse.ui.theme.StopCircle
 import com.phoneuse.ui.theme.pu
 
 /** Two 48dp rows (the reason, then the actions) and the bar's padding. Placement reserves this much. */
@@ -58,7 +57,6 @@ internal fun HandoffBar(
     availableSize: IntSize?,
     onMove: () -> Unit,
     onDone: () -> Unit,
-    onStop: () -> Unit,
 ) {
     val c = pu
     val shape = RoundedCornerShape(12.dp)
@@ -73,7 +71,7 @@ internal fun HandoffBar(
     val maxWidth = with(density) { availableSize?.width?.toDp()?.coerceIn(56.dp, 400.dp) ?: 400.dp }
     val maxHeight = with(density) { availableSize?.height?.toDp()?.coerceAtLeast(56.dp) ?: 400.dp }
     val reasonRoom = with(density) { maxHeight - actionsHeight.toDp() - 8.dp }
-    // Both rows stay in view while collapsed, so Stop and Done are never cut off where the bar is given less room.
+    // Both rows stay in view while collapsed, so Move and Done are never cut off where the bar is given less room.
     val collapsedHeight = with(density) { (reasonHeight + actionsHeight).toDp() } + 8.dp
 
     Column(
@@ -139,7 +137,6 @@ internal fun HandoffBar(
                 kind = ButtonKind.OUTLINE, fontSize = 14,
             )
             PuButton(tr("Done, continue", "완료, 이어서 해줘"), onDone, fontSize = 14, maxLines = Int.MAX_VALUE)
-            StopCircle(onStop, Modifier.size(48.dp))
         }
     }
 }

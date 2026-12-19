@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -45,17 +47,20 @@ import kotlin.math.roundToInt
 
 /**
  * Two accessibility-overlay windows: touch-mark visual layer (non-touchable, no screen border) and the
- * compact Stop pill / prompt-card dock. Screen touches outside the dock remain unlocked while the agent works.
- * All window mutations happen on the main thread.
+ * prompt-card dock (shown only for confirmations, questions, and hand-off cards; the blue orb in
+ * [ListeningOverlay] serves as the running overlay indicator). Screen touches outside active cards remain
+ * unlocked while the agent works. All window mutations happen on the main thread.
  */
 class OverlayManager(private val service: PhoneUseAccessibilityService) : OverlayHooks, CardSink {
 
     override val state = MutableStateFlow(AgentUiState())
 
+    private val _shownFlow = MutableStateFlow(false)
+    val shownFlow: StateFlow<Boolean> = _shownFlow.asStateFlow()
+
     /** Bumped to ask the dock to drop text-field focus; the dock clears focus on every change. */
     private val focusClears = MutableStateFlow(0)
 
-    var onStop: () -> Unit = {}
     var onSteer: (String) -> Boolean = { false }
     override var onCardResult: (id: Long, result: String) -> Boolean = { _, _ -> false }
     override var onClosed: () -> Unit = {}
@@ -70,7 +75,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private val main = Handler(Looper.getMainLooper())
     private val owner = OverlayLifecycleOwner()
 
-    private enum class DockMode { STOP_PILL, CARD, HANDOFF }
+    private enum class DockMode { NONE, CARD, HANDOFF }
 
     private var border: ComposeView? = null
     private var dock: ComposeView? = null
@@ -114,6 +119,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     fun show(conversationId: Long? = null) = onMain {
         if (shown || isClosed) return@onMain
         shown = true
+        _shownFlow.value = true
         closing = false
         owner.resume()
         try {
@@ -144,7 +150,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = when (initialMode) {
-                DockMode.STOP_PILL -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                DockMode.NONE -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 DockMode.CARD -> dockGravity
                 DockMode.HANDOFF -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
             }
@@ -165,7 +171,6 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 draft = draft.value,
                 onDraftChange = { draft.value = it },
                 focusClears = clears,
-                onStop = { onStop() },
                 onSubmit = { card ->
                     shown && !closing && card == state.value.card && draft.submit { text ->
                         submitDockText(card, text, onCardResult, onSteer)
@@ -204,6 +209,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     fun hide() = onMain {
         if (!shown) return@onMain
         shown = false
+        _shownFlow.value = false
         displayManager.unregisterDisplayListener(displayListener)
         for (v in listOfNotNull(dock, border)) runCatching { wm.removeView(v) }
         dock = null
@@ -271,43 +277,61 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     override fun setBlocking(enabled: Boolean) = Unit
 
     override suspend fun <T> passThrough(starts: List<Pair<Int, Int>>, block: suspend () -> T): T {
-        if (!shown) return block()
+        val orb = service.listeningOverlay
+        if (!shown && orb?.captureView() == null) return block()
         var hidesDock = false
-        var entered = false
+        var hidesOrb = false
         try {
-            // Not cancellable: the increment and the finally below must stay balanced.
+            // Not cancellable: the counters and the finally below must stay balanced.
             withContext(NonCancellableMain) {
                 dropInputFocus()
-                hidesDock = starts.any { (x, y) -> isInDock(x, y) }
+                hidesDock = shown && starts.any { (x, y) -> isInDock(x, y) }
+                hidesOrb = starts.any { (x, y) -> orb?.isInOrb(x, y) == true }
                 if (hidesDock) {
                     dockHideDepth++
-                    entered = true
                     applyState()
                 }
+                if (hidesOrb) {
+                    orb?.setPassThroughHidden(true)
+                }
             }
-            if (hidesDock) awaitDockHidden()
+            val hiddenViews = listOfNotNull(
+                dock.takeIf { hidesDock },
+                orb?.captureView().takeIf { hidesOrb },
+            )
+            if (hiddenViews.isNotEmpty()) {
+                awaitFramesCommitted(hiddenViews)
+                delay(APPLY_DELAY_MS)
+            }
             return block()
         } finally {
-            if (entered) {
+            if (hidesDock || hidesOrb) {
                 withContext(NonCancellableMain) {
-                    dockHideDepth = (dockHideDepth - 1).coerceAtLeast(0)
-                    applyState()
+                    if (hidesDock) {
+                        dockHideDepth = (dockHideDepth - 1).coerceAtLeast(0)
+                        applyState()
+                    }
+                    if (hidesOrb) {
+                        orb?.setPassThroughHidden(false)
+                    }
                 }
             }
         }
     }
 
     override suspend fun <T> hiddenForCapture(block: suspend () -> T): T {
-        if (!shown) return block()
+        val orb = service.listeningOverlay
+        if (!shown && orb?.captureView() == null) return block()
         var entered = false
         try {
             withContext(NonCancellableMain) {
                 captureDepth++
                 entered = true
                 applyState()
+                orb?.setCaptureHidden(true)
             }
-            // The dock and glow must be gone from the screen, not just marked hidden: wait for their next frame.
-            awaitFramesCommitted(listOfNotNull(dock, border))
+            // The dock, orb, and marks must be gone from the screen, not just marked hidden: wait for their next frame.
+            awaitFramesCommitted(listOfNotNull(dock, border, orb?.captureView()))
             delay(APPLY_DELAY_MS)
             return block()
         } finally {
@@ -315,18 +339,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 withContext(NonCancellableMain) {
                     captureDepth = (captureDepth - 1).coerceAtLeast(0)
                     applyState()
+                    orb?.setCaptureHidden(false)
                 }
             }
         }
-    }
-
-    /**
-     * Waits until the dock stops taking touches (its next frame is committed), then one more frame for input
-     * to follow, so a tap under the Stop pill or a prompt card reaches the foreground app instead of being lost.
-     */
-    private suspend fun awaitDockHidden() {
-        awaitFramesCommitted(listOfNotNull(dock))
-        delay(APPLY_DELAY_MS)
     }
 
     /** Waits (at most [APPLIED_TIMEOUT_MS]) until each of [views] committed its next frame. */
@@ -373,9 +389,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     }
 
     private fun isInDock(x: Int, y: Int): Boolean {
-
         val d = dock ?: return false
-        if (d.visibility != View.VISIBLE) return false
+        if (dockMode == DockMode.NONE || d.visibility != View.VISIBLE || d.alpha == 0f) return false
         val loc = IntArray(2)
         d.getLocationOnScreen(loc)
         return Rect(loc[0], loc[1], loc[0] + d.width, loc[1] + d.height).contains(x, y)
@@ -389,7 +404,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     }
 
     private fun dockModeFor(card: DockCard?): DockMode = when (card) {
-        null -> DockMode.STOP_PILL
+        null -> DockMode.NONE
         is DockCard.HandOff -> DockMode.HANDOFF
         is DockCard.Confirm, is DockCard.Ask -> DockMode.CARD
     }
@@ -409,7 +424,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         params.y = 0
         params.x = 0
         when (mode) {
-            DockMode.STOP_PILL -> {
+            DockMode.NONE -> {
                 inputFocusable = false
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -515,7 +530,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         dock?.let { v ->
             val p = dockParams ?: return@let
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, !inputFocusable)
-            val dockHidden = dockHideDepth > 0 || listening
+            val dockHidden = dockMode == DockMode.NONE || dockHideDepth > 0 || listening
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, dockHidden)
             // Hidden by alpha, not visibility, like the border: it keeps drawing, so its frame commit comes promptly.
             v.alpha = if (captureDepth > 0 || dockHidden) 0f else 1f

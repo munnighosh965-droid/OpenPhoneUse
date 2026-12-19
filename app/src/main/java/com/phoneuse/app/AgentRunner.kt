@@ -49,8 +49,10 @@ import com.phoneuse.phone.AndroidPhone
 import com.phoneuse.phone.RunTrigger
 import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
+import com.phoneuse.overlay.DockCard
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.MainActivity
+import com.phoneuse.voice.HandsFreeService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
@@ -155,6 +158,36 @@ class AgentRunner(
 
     fun followUpConversation(session: VoiceTurns.Session): Long? =
         if (running.value) null else voiceTurns.conversation(session)
+
+    fun allowMidTaskVoice(): Boolean =
+        shouldAllowMidTaskVoice(running.value, runSource, session?.active == true)
+
+    fun steerOrAnswerOverlay(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || finishing || job?.isActive != true) return false
+        val manager = session?.managerOrNull()
+        val card = manager?.state?.value?.card
+        if (card is DockCard.Ask && manager.onCardResult(card.id, t)) return true
+        return steer(t)
+    }
+
+    private fun prepareEnglishSpeechInBackground() {
+        scope.launch {
+            val tag = settings.voiceLanguage.first().tag
+            if (tag?.startsWith("en") ?: (java.util.Locale.getDefault().language == "en")) {
+                ReadAloud.prepareEnglish(context)
+            }
+        }
+    }
+
+    private fun voiceNoteFor(source: Source, memoryNote: String?): String? {
+        val voiceHint = if (source == Source.ASSIST) {
+            "Voice assistant mode: your reply will be read aloud like Siri or Google Assistant. Reply directly in clear, natural spoken sentences, concisely and without markdown formatting, tables, or citation marks."
+        } else {
+            null
+        }
+        return listOfNotNull(memoryNote, voiceHint).joinToString("\n\n").ifEmpty { null }
+    }
 
     private val _activeConversation = MutableStateFlow<Long?>(null)
 
@@ -290,7 +323,7 @@ class AgentRunner(
             finishing = false
             runSource = source
             _currentTask.value = text.trim()
-            val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) })
+            val o = OverlaySession(onSteer = { steer(it) })
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
@@ -303,9 +336,10 @@ class AgentRunner(
         }
         // A new run silences a reply still being read aloud (not a refused one, e.g. a routine firing while busy).
         ReadAloud.stop()
-        if (source != Source.ROUTINE) scope.launch {
-            if (settings.readAloud.first() && (settings.voiceLanguage.first().tag?.startsWith("en")
-                    ?: (java.util.Locale.getDefault().language == "en"))) ReadAloud.prepareEnglish(context)
+        if (source == Source.ASSIST) {
+            prepareEnglishSpeechInBackground()
+        } else if (source != Source.ROUTINE) {
+            scope.launch { if (settings.readAloud.first()) prepareEnglishSpeechInBackground() }
         }
         val started = overlay!!
         // The run's end, or a job cancelled before its body ever ran: reset state, release the overlay, free the slot.
@@ -396,6 +430,7 @@ class AgentRunner(
             if (overlay.active) return true
             val id = st.conversation ?: return false
             if (!overlay.engage(id, tr("Start: $text", "시작: $text"))) return false
+            if (source != Source.ROUTINE) prepareEnglishSpeechInBackground()
             // A routine never turns the screen on by itself (it may fire at 3 a.m.); it only keeps a lit one on.
             awake.hold(wakeUp = source != Source.ROUTINE)
             st.watcher = scope.launch {
@@ -567,7 +602,8 @@ class AgentRunner(
             )
             steps = st.runSteps
             steering = queue
-            loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
+            val loopNote = voiceNoteFor(source, memoryNote)
+            loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = loopNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
                         st.modelCalls.incrementAndGet()
@@ -802,12 +838,21 @@ class AgentRunner(
         val usedDevice = e.deviceUsed && !uiVisible.value
         val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome)
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
-        val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
-        if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
-            guarded("read aloud") {
-                if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
+        val overlayUsed = e.overlay.active
+        val releasedEarly = if (com.phoneuse.assist.VoiceBridge.activeSession.value != null) e.overlay.release(0L, runJob) else null
+        var spoken = false
+        guarded("read aloud") {
+            if (shouldSpeakReply(e.source, e.deviceUsed, overlayUsed, e.cancelled, answer != null, settings.readAloud.first())) {
+                withTimeoutOrNull(2_500L) { HandsFreeService.capturingSpeech.first { !it } }
+                if (!HandsFreeService.hasRecentPendingFollowUp()) {
+                    val showOrb = e.source == Source.ASSIST || e.deviceUsed || overlayUsed
+                    ReadAloud.speak(context, answer!!, settings.voiceLanguage.first().tag, showOrb = showOrb)
+                    spoken = true
+                }
             }
         }
+        val last = releasedEarly ?: e.overlay.release(0L, runJob)
+        if (spoken && e.cancelled) ReadAloud.stop()
         var returned = false
         if (id != null && shouldReturn) {
             val launchedAt = SystemClock.elapsedRealtime()
@@ -978,7 +1023,6 @@ class AgentRunner(
         const val TAG = "PhoneUse"
         const val PROGRESS_FIRST_MS = 2_500L
         const val PROGRESS_EVERY_MS = 1_000L
-        const val RESULT_LINGER_MS = 2000L
         const val TITLE_CHARS = 30
         const val TIPS_PER_APP = 3
         val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
@@ -988,3 +1032,22 @@ class AgentRunner(
         val ERROR: String get() = tr("Something went wrong", "오류가 발생했어요")
     }
 }
+
+internal fun shouldSpeakReply(
+    source: Source,
+    deviceUsed: Boolean,
+    overlayUsed: Boolean,
+    cancelled: Boolean,
+    hasAnswer: Boolean,
+    readAloudSetting: Boolean,
+): Boolean {
+    if (!hasAnswer || cancelled || source == Source.ROUTINE) return false
+    if (readAloudSetting) return true
+    return source == Source.ASSIST || deviceUsed || overlayUsed
+}
+
+internal fun shouldAllowMidTaskVoice(
+    running: Boolean,
+    source: Source?,
+    overlayActive: Boolean,
+): Boolean = running && (source == Source.ASSIST || (source != Source.ROUTINE && overlayActive))

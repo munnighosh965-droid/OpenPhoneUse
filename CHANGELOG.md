@@ -4,6 +4,13 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.20]
+
+- Added always-on hands-free voice follow-ups and steering while tasks run, routing spoken directions directly to the active task or open question card (and letting exact stop phrases like “stop” or “cancel” cancel the task).
+- Removed all Stop buttons from floating overlays (`StopPill`, prompt card input pills, `HandoffBar`, and the multi-button listening bar/close target) so only the movable glowing blue orb (`ListeningOrb`) stays on screen across listening, running tasks, and spoken replies.
+- Added automatic Siri/Google Assistant-style spoken responses when Assistant/voice tasks or tasks operating over other apps finish, with no reply card on screen and seamless transition back to follow-up listening.
+- Signed with the same key as v0.0.19.
+
 ## [0.0.19]
 
 - Removed the split-second assistant sheet/dim flash when waking Jarvis via the Home or side assistant shortcut (`PhoneUseSession` now stays hidden during Jarvis handoff and only renders when falling back to typing or screen suggestions).

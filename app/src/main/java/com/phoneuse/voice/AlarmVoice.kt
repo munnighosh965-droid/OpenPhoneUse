@@ -55,6 +55,7 @@ internal fun AlarmVoiceEffect(ticket: AlarmTicket, copy: ConfirmCopy, overlay: B
             !lock.isKeyguardLocked && context.micAllowed() && Lang.tag == language
         val readback = (listOfNotNull(copy.kicker, copy.question) + copy.details).joinToString(". ")
         // A failed voice attempt leaves the original manual card intact.
+        AlarmVoiceState.active = true
         try {
             val text = withTimeoutOrNull(35000) { listen(context, language, readback, ::allowed) }
             if (allowed()) ticket.decide(text, language)?.let { deliver(it) }
@@ -62,6 +63,8 @@ internal fun AlarmVoiceEffect(ticket: AlarmTicket, copy: ConfirmCopy, overlay: B
             throw cancelled
         } catch (_: Exception) {
             // Missing local engine, denied audio focus or unavailable microphone.
+        } finally {
+            AlarmVoiceState.active = false
         }
     }
 }

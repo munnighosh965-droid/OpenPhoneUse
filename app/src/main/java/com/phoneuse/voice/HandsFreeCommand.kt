@@ -63,6 +63,14 @@ internal fun cleanVoiceCommand(raw: String): String? {
 internal fun stopsListening(command: String): Boolean =
     command.trim().replace(TRAILING_PUNCT, "").equals("stop listening", ignoreCase = true)
 
+private val STOP_TASK_COMMANDS = setOf(
+    "stop", "cancel", "stop task", "cancel task", "stop working", "abort", "abort task",
+    "중단", "멈춰", "작업 중단",
+)
+
+internal fun stopsRunningTask(command: String): Boolean =
+    command.trim().replace(TRAILING_PUNCT, "").lowercase() in STOP_TASK_COMMANDS
+
 internal fun pickVoiceCommand(candidates: List<String>, confidences: FloatArray? = null): String? {
     for (i in candidates.indices) {
         val score = confidences?.getOrNull(i)

@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
  * The overlay side of one run. Nothing is shown and no touches are blocked until [engage]; once engaged,
  * [release] always gives touches back and hides the overlay, whatever happened.
  */
-internal class OverlaySession(private val onStop: () -> Unit, private val onSteer: (String) -> Boolean) {
+internal class OverlaySession(private val onSteer: (String) -> Boolean) {
     @Volatile
     private var overlay: OverlayManager? = null
 
@@ -39,6 +39,8 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     private var overlayGate: OverlayUserGate? = null
 
     val active: Boolean get() = overlay != null
+
+    internal fun managerOrNull(): OverlayManager? = overlay
 
     /** Routes cards here while engaged; [RoutingUserGate] only calls it then. */
     val gate: UserGate = object : UserGate {
@@ -80,7 +82,6 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     private fun tryShow(manager: OverlayManager, conversationId: Long, firstLine: String, attempt: Int): Boolean {
         overlay = manager // recorded first so release() undoes even a half-finished engage
         overlayGate = OverlayUserGate(manager)
-        manager.onStop = onStop
         manager.onSteer = onSteer
         manager.state.value = AgentUiState(AgentPhase.THINKING, listOf(firstLine), null)
         manager.setBlocking(false)
@@ -143,7 +144,6 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         val manager = overlay ?: return
         guarded("setBlocking") { manager.setBlocking(false) }
         guarded("hide") { manager.hide() }
-        manager.onStop = {}
         manager.onSteer = { false }
         overlay = null
         overlayGate = null

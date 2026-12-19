@@ -1,6 +1,8 @@
 package com.phoneuse.overlay
 
 import com.phoneuse.risk.RiskCategory
+import com.phoneuse.service.resolveOrbMode
+import com.phoneuse.voice.ListeningMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,22 +22,12 @@ class AgentUiStateTest {
         )
     }
 
-    // #18: a collapsed dock is one line; anything that needs the user brings the full panel back.
     @Test
-    fun aCollapsedDockStaysSmallOnlyWhileNothingNeedsTheUser() {
-        assertEquals(true, compactDock(collapsed = true, card = null, sendRefused = false))
-        assertEquals(false, compactDock(collapsed = false, card = null, sendRefused = false))
-        assertEquals(false, compactDock(collapsed = true, card = DockCard.Confirm(RiskCategory.SEND, "hi", 1), sendRefused = false))
-        assertEquals(false, compactDock(collapsed = true, card = DockCard.Ask("어느 쪽?", emptyList(), 2), sendRefused = false))
-        assertEquals(false, compactDock(collapsed = true, card = null, sendRefused = true))
-    }
-
-    @Test
-    fun runningOverlayShowsStopPillOnlyWithoutACard() {
-        assertEquals(true, dockShowsStopPillOnly(null))
-        assertEquals(false, dockShowsStopPillOnly(DockCard.Confirm(RiskCategory.SEND, "hi", 1)))
-        assertEquals(false, dockShowsStopPillOnly(DockCard.Ask("어느 쪽?", emptyList(), 2)))
-        assertEquals(false, dockShowsStopPillOnly(DockCard.HandOff("로그인", 3)))
+    fun runningOverlayHidesDockForOrbOnlyWithoutACard() {
+        assertEquals(true, dockHidesForOrbOnly(null))
+        assertEquals(false, dockHidesForOrbOnly(DockCard.Confirm(RiskCategory.SEND, "hi", 1)))
+        assertEquals(false, dockHidesForOrbOnly(DockCard.Ask("어느 쪽?", emptyList(), 2)))
+        assertEquals(false, dockHidesForOrbOnly(DockCard.HandOff("로그인", 3)))
     }
 
     @Test
@@ -67,5 +59,14 @@ class AgentUiStateTest {
         assertEquals(true, submitDockText(null, " 더 빨리", answer, steers::add))
         assertEquals(emptyList<Pair<Long, String>>(), answers)
         assertEquals(listOf("됐어", "그만", "더 빨리"), steers)
+    }
+
+    @Test
+    fun orbModePrioritizesActiveMicThenOverlayThenSpeaking() {
+        assertEquals(ListeningMode.COMMAND, resolveOrbMode(ListeningMode.COMMAND, overlayShown = false, speakingOrb = false))
+        assertEquals(ListeningMode.FOLLOW_UP, resolveOrbMode(ListeningMode.FOLLOW_UP, overlayShown = true, speakingOrb = true))
+        assertEquals(ListeningMode.TASK, resolveOrbMode(ListeningMode.HIDDEN, overlayShown = true, speakingOrb = false))
+        assertEquals(ListeningMode.SPEAKING, resolveOrbMode(ListeningMode.HIDDEN, overlayShown = false, speakingOrb = true))
+        assertEquals(ListeningMode.HIDDEN, resolveOrbMode(ListeningMode.HIDDEN, overlayShown = false, speakingOrb = false))
     }
 }

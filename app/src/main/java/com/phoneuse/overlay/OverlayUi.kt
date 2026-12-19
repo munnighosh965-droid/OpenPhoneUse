@@ -9,19 +9,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,7 +44,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
@@ -71,8 +66,8 @@ import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 
 /**
- * While the agent works, shows only a compact [StopPill] so the underlying screen stays unobstructed and
- * interactive. Confirmation, question, and hand-off cards appear only when user input or approval is needed.
+ * While the agent works without needing approval or input, the dock stays hidden so only the floating blue orb
+ * remains visible. Confirmation, question, and hand-off cards appear without any stop buttons.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,7 +76,6 @@ fun DockContent(
     draft: TextFieldValue,
     onDraftChange: (TextFieldValue) -> Unit,
     focusClears: Int,
-    onStop: () -> Unit,
     onSubmit: (DockCard?) -> Boolean,
     onCardResult: (id: Long, result: String) -> Unit,
     onInputFocus: (Boolean) -> Unit,
@@ -98,7 +92,6 @@ fun DockContent(
             availableSize = handoffSize,
             onMove = onMoveHandoff,
             onDone = { onCardResult(card.id, OverlayUserGate.HAND_OFF_DONE) },
-            onStop = onStop,
         )
         return
     }
@@ -111,10 +104,7 @@ fun DockContent(
         if (card == null) focusManager.clearFocus()
     }
 
-    if (dockShowsStopPillOnly(card)) {
-        StopPill(onStop)
-        return
-    }
+    if (dockHidesForOrbOnly(card)) return
 
     var wantKeyboard by remember { mutableStateOf(false) }
     var sendRefused by remember(draft.text) { mutableStateOf(false) }
@@ -181,9 +171,7 @@ fun DockContent(
                 onText = onDraftChange,
                 placeholder = if (card is DockCard.Ask) tr("You can type another answer", "다른 답을 써도 돼요")
                 else tr("Tell me if you want it different", "다르게 하려면 말해 주세요"),
-                stopInPill = true,
                 onSend = { send() },
-                onStop = onStop,
                 onVoice = onVoice,
                 onFocus = { focused ->
                     onInputFocus(focused)
@@ -202,41 +190,11 @@ fun DockContent(
 }
 
 @Composable
-private fun StopPill(onStop: () -> Unit) {
-    val c = pu
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        Modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Row(
-            Modifier
-                .heightIn(min = 40.dp)
-                .shadow(10.dp, shape, ambientColor = Color(0x2E14161A), spotColor = Color(0x2E14161A))
-                .clip(shape)
-                .background(c.surface.copy(alpha = 0.96f))
-                .border(1.dp, c.line, shape)
-                .clickable(role = Role.Button, onClick = onStop)
-                .semantics { contentDescription = tr("Stop", "중단") }
-                .padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(c.danger))
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Stop", "중단"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = c.danger, maxLines = 1)
-        }
-    }
-}
-
-@Composable
 private fun InputPill(
     draft: TextFieldValue,
     onText: (TextFieldValue) -> Unit,
     placeholder: String,
-    stopInPill: Boolean,
     onSend: () -> Unit,
-    onStop: () -> Unit,
     onFocus: (Boolean) -> Unit,
     onVoice: () -> Unit,
 ) {
@@ -268,21 +226,7 @@ private fun InputPill(
             )
         }
         IconBtn(PuIcons.Mic, tr("Voice input", "음성 입력"), onClick = onVoice, tint = c.textSub, modifier = Modifier.size(48.dp))
-        if (stopInPill && text.isBlank()) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(c.dangerSoft)
-                    .clickable(role = Role.Button, onClick = onStop)
-                    .semantics { contentDescription = tr("Stop", "중단") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.dp)).background(c.danger))
-            }
-        } else {
-            SendCircle(onSend, enabled = text.isNotBlank(), size = 40.dp)
-        }
+        SendCircle(onSend, enabled = text.isNotBlank(), size = 40.dp)
     }
 }
 

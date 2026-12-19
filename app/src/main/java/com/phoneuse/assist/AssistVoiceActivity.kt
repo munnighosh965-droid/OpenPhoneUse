@@ -28,6 +28,7 @@ class AssistVoiceActivity : ComponentActivity() {
     private var partial: String? = null
     private var externalUi = false
     private val bridgeId: Int? get() = intent.getIntExtra(EXTRA_BRIDGE_SESSION, -1).takeIf { it >= 0 }
+    private val autoFinish: Boolean get() = intent.getBooleanExtra(EXTRA_AUTO_FINISH, false)
     private val conversation: Long? get() = intent.getLongExtra(EXTRA_CONVERSATION, -1L).takeIf { it >= 0 }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,8 +69,8 @@ class AssistVoiceActivity : ComponentActivity() {
                     },
                     onAudioActivity = { if (id != null) VoiceBridge.heardAudio(id) },
                     canStart = { !done && (id == null || VoiceBridge.activeSession.value == id) },
-                    // The assistant's request is sent as soon as it is heard. A dock dictation goes to a draft.
-                    sendsWithoutTap = id == null,
+                    // The assistant's request (or an orb mid-task follow-up) is sent as soon as it is heard.
+                    sendsWithoutTap = id == null || autoFinish,
                 )
                 val dismiss = {
                     // Explicit cancellation discards even a partial the recognizer already delivered.
@@ -150,6 +151,7 @@ class AssistVoiceActivity : ComponentActivity() {
     companion object {
         const val EXTRA_CONVERSATION = "conversation"
         const val EXTRA_BRIDGE_SESSION = "bridge_session"
+        const val EXTRA_AUTO_FINISH = "auto_finish"
         private const val STATE_PARTIAL = "partial"
         private const val STATE_EXTERNAL = "external"
     }

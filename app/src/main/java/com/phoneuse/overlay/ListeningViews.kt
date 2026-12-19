@@ -3,84 +3,52 @@ package com.phoneuse.overlay
 import android.content.Context
 import android.graphics.Canvas
 import android.os.SystemClock
-import android.view.Gravity
 import android.view.View
-import android.widget.LinearLayout
 import com.phoneuse.voice.ListeningMode
 import com.phoneuse.voice.ListeningState
-import kotlin.math.min
+import kotlin.math.abs
+import kotlin.math.sin
 
-internal class VoiceControl(context: Context, val icon: VoiceButton, private val target: Boolean = false) : View(context) {
+internal class ListeningOrb(context: Context, initialMode: ListeningMode) : View(context) {
     private val art = ListeningArt()
+    private var mode = initialMode
+    private var energy = 0f
+
     init {
-        contentDescription = icon.label
-        isFocusable = !target
+        isFocusable = true
+        updateDescription()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        val size = min(width.toFloat() * if (target) 1f else .866f, height.toFloat())
-        canvas.save()
-        canvas.translate((width - size) / 2, (height - size) / 2)
-        art.button(canvas, size, icon, isPressed, target)
-        canvas.restore()
-    }
-
-    override fun drawableStateChanged() {
-        super.drawableStateChanged()
+    fun setMode(next: ListeningMode) {
+        if (mode == next) return
+        mode = next
+        updateDescription()
         invalidate()
     }
-}
 
-internal class ListeningOrb(context: Context, private val compact: Boolean, private val mode: ListeningMode) : View(context) {
-    private val art = ListeningArt()
-    private var energy = 0f
-    init {
-        contentDescription = when {
-            compact -> "Jarvis listening. Tap for controls or drag to move."
-            mode == ListeningMode.MUTED -> "Microphone muted. Tap to resume."
-            else -> "Jarvis listening. Tap to minimize."
+    private fun updateDescription() {
+        contentDescription = when (mode) {
+            ListeningMode.TASK -> "Task running. Speak to follow up, tap to listen, or drag to move."
+            ListeningMode.SPEAKING -> "Speaking reply. Tap to interrupt, or drag to move."
+            ListeningMode.FOLLOW_UP -> "Listening for follow-up. Tap to listen, or drag to move."
+            ListeningMode.MUTED -> "Microphone muted. Tap to resume, or drag to move."
+            ListeningMode.COMMAND, ListeningMode.HIDDEN -> "Jarvis listening. Tap to listen, or drag to move."
         }
-        isFocusable = true
     }
 
     override fun onDraw(canvas: Canvas) {
         val time = (SystemClock.uptimeMillis() % 60000L) * .001f
         val phase = time * 1.98f
         val muted = mode == ListeningMode.MUTED
-        val target = ListeningState.level
+        val mic = ListeningState.level
+        val floor = when (mode) {
+            ListeningMode.TASK -> 0.14f + 0.06f * sin(time * 2.8f)
+            ListeningMode.SPEAKING -> 0.24f + 0.16f * abs(sin(time * 4.5f))
+            else -> 0f
+        }
+        val target = maxOf(mic, floor)
         energy += (target - energy) * if (target > energy) .56f else .17f
-        val w = if (compact) width.toFloat() else width * .933f
-        canvas.save()
-        canvas.translate((width - w) / 2, 0f)
-        art.orb(canvas, w, height.toFloat(), phase, energy, muted)
-        canvas.restore()
+        art.orb(canvas, width.toFloat(), height.toFloat(), phase, energy, muted)
         if (!muted && isAttachedToWindow) postInvalidateDelayed(if (energy > .05f) 24L else 45L)
-    }
-}
-
-internal class ListeningBar(
-    context: Context,
-    mode: ListeningMode,
-    onButton: (VoiceButton) -> Unit,
-    minimize: () -> Unit,
-) : LinearLayout(context) {
-    init {
-        orientation = HORIZONTAL
-        layoutDirection = LAYOUT_DIRECTION_LTR
-        gravity = Gravity.CENTER_VERTICAL
-        fun add(icon: VoiceButton) {
-            val button = VoiceControl(context, icon)
-            button.setOnClickListener { onButton(icon) }
-            addView(button, LayoutParams(0, LayoutParams.MATCH_PARENT, 90f))
-        }
-        add(VoiceButton.NEW)
-        add(VoiceButton.OPEN)
-        val orb = ListeningOrb(context, false, mode)
-        orb.setOnClickListener {
-            if (mode == ListeningMode.MUTED) onButton(VoiceButton.RESUME) else minimize()
-        }
-        addView(orb, LayoutParams(0, LayoutParams.MATCH_PARENT, 178f))
-        add(if (mode == ListeningMode.MUTED) VoiceButton.RESUME else VoiceButton.MUTE)
-        add(VoiceButton.CLOSE)
     }
 }

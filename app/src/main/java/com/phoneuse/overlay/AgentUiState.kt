@@ -34,16 +34,10 @@ fun submitDockText(
 }
 
 /**
- * Whether the dock shows only the compact Stop pill while a task runs. Only while the run needs nothing from the
- * user: a confirmation, a question or a hand-off shows its prompt card.
+ * Whether the dock hides so only the floating blue orb stays visible while a task runs. Confirmation, question,
+ * and hand-off cards still appear when user input or approval is needed.
  */
-fun dockShowsStopPillOnly(card: DockCard?): Boolean = card == null
-
-/**
- * Whether the dock shows as one line (status and Stop) instead of the full panel (#18). Only while the run needs
- * nothing from the user: a confirmation, a question or a refused instruction brings the full panel back.
- */
-fun compactDock(collapsed: Boolean, card: DockCard?, sendRefused: Boolean): Boolean = collapsed && card == null && !sendRefused
+fun dockHidesForOrbOnly(card: DockCard?): Boolean = card == null
 
 fun RiskCategory.koreanName(): String = when (this) {
 

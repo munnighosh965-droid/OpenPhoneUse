@@ -22,10 +22,12 @@ import com.phoneuse.app.Source
 import com.phoneuse.app.VoiceTurns
 import com.phoneuse.app.voiceLanguageNow
 import com.phoneuse.assist.AssistSession
+import com.phoneuse.assist.VoiceBridge
 import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -61,10 +63,19 @@ class HandsFreeService : Service() {
         private const val COMMAND_TIMEOUT_MS = 12_000L
         private const val FOLLOW_UP_SPEECH_MS = 10_000L
         private const val IDLE_STATUS = "Listening · say Jarvis"
+        private const val TASK_STATUS = "Task running · speak to follow up"
         private const val FOLLOW_UP_STATUS = "Listening for directions · say Stop listening to end"
 
         private val enabled = MutableStateFlow(false)
         val active = enabled.asStateFlow()
+
+        private val _capturing = MutableStateFlow(false)
+        internal val capturingSpeech = _capturing.asStateFlow()
+
+        @Volatile private var pendingFollowUpAt = 0L
+
+        internal fun hasRecentPendingFollowUp(): Boolean =
+            SystemClock.elapsedRealtime() - pendingFollowUpAt in 0L..1_500L
 
         // Each opt-in has its own identity. Disabling it invalidates even a task still finishing.
         private val session = MutableStateFlow<VoiceTurns.Session?>(null)
@@ -101,7 +112,9 @@ class HandsFreeService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action == BUTTON && unlocked() && !AppGraph.runner.running.value) wakeFromButton()
+        if (intent?.action == BUTTON && unlocked() && (!AppGraph.runner.running.value || AppGraph.runner.allowMidTaskVoice())) {
+            wakeFromButton()
+        }
         if (worker != null) return START_NOT_STICKY
         try {
             HandsFreeSpeech.reset()
@@ -193,8 +206,13 @@ class HandsFreeService : Service() {
 
     private fun unlocked() = power.isInteractive && !lock.isKeyguardLocked && !lock.isDeviceLocked
 
+    private fun runningVoiceTask() =
+        AppGraph.runner.running.value && AppGraph.runner.allowMidTaskVoice()
+
     private fun ready() = enabled.value && !ListeningState.muted && !dictating &&
-        !com.phoneuse.app.ReadAloud.microphoneBlocked() && !AppGraph.runner.running.value &&
+        VoiceBridge.activeSession.value == null && !AlarmVoiceState.active &&
+        !com.phoneuse.app.ReadAloud.microphoneBlocked() &&
+        (!AppGraph.runner.running.value || runningVoiceTask()) &&
         unlocked() && audio.mode == AudioManager.MODE_NORMAL
 
     private suspend fun listen(model: Model, wake: Recognizer, keyword: KeywordCheck) {
@@ -217,19 +235,32 @@ class HandsFreeService : Service() {
                 buttonWake.clear()
                 if (AppGraph.runner.running.value) promptedFollowUp = false
                 val muted = ListeningState.muted && !AppGraph.runner.running.value
-                ListeningState.show(if (muted) ListeningMode.MUTED else ListeningMode.HIDDEN)
-                status(if (muted) "Microphone muted · tap the mic to resume" else "Paused · listening resumes automatically")
+                val speaking = !muted && com.phoneuse.app.ReadAloud.speakingOrTailForOrb()
+                val midTask = !muted && !speaking && runningVoiceTask()
+                ListeningState.show(when {
+                    muted -> ListeningMode.MUTED
+                    speaking -> ListeningMode.SPEAKING
+                    midTask -> ListeningMode.TASK
+                    else -> ListeningMode.HIDDEN
+                })
+                status(when {
+                    muted -> "Microphone muted · tap the ball to resume"
+                    speaking -> "Speaking reply…"
+                    midTask -> TASK_STATUS
+                    else -> "Paused · listening resumes automatically"
+                })
                 delay(150)
                 continue
             }
             try {
+                val midTask = runningVoiceTask()
                 val token = session.value
-                val conversation = token?.let { AppGraph.runner.followUpConversation(it) }
+                val conversation = if (midTask) null else token?.let { AppGraph.runner.followUpConversation(it) }
                 if (conversation == null) promptedFollowUp = false
 
                 // Right after a task finishes, open one active Google/Android SpeechRecognizer follow-up window
                 // before resting in low-power local standby.
-                if (conversation != null && !promptedFollowUp) {
+                if (!midTask && conversation != null && !promptedFollowUp) {
                     promptedFollowUp = true
                     ListeningState.show(ListeningMode.FOLLOW_UP)
                     status(FOLLOW_UP_STATUS)
@@ -245,18 +276,29 @@ class HandsFreeService : Service() {
                 val signal = if (buttonWake.consume(SystemClock.elapsedRealtime())) {
                     WakeSignal.WAKE
                 } else {
-                    awaitWakeOrStandby(model, wake, keyword, token, conversation)
+                    awaitWakeOrStandby(model, wake, keyword, token, conversation, midTask)
                 }
                 when (signal) {
                     WakeSignal.WAKE -> {
                         if (!ready() || !allowed() || session.value !== token) continue
-                        val mode = if (conversation == null) ListeningMode.COMMAND else ListeningMode.FOLLOW_UP
+                        val currentMidTask = runningVoiceTask()
+                        val mode = when {
+                            currentMidTask -> ListeningMode.TASK
+                            conversation != null -> ListeningMode.FOLLOW_UP
+                            else -> ListeningMode.COMMAND
+                        }
                         ListeningState.show(mode)
-                        status(if (conversation == null) "Listening for your command" else FOLLOW_UP_STATUS)
+                        status(when {
+                            currentMidTask -> TASK_STATUS
+                            conversation != null -> FOLLOW_UP_STATUS
+                            else -> "Listening for your command"
+                        })
                         val dispatched = capturePlatformCommand(model, conversation, token, COMMAND_TIMEOUT_MS, mode, allowOfflineFallback = true)
                         if (dispatched) {
                             promptedFollowUp = false
-                        } else if (conversation == null && !ListeningState.muted) {
+                        } else if (!currentMidTask && conversation == null && !ListeningState.muted &&
+                            !com.phoneuse.app.ReadAloud.speakingOrTailForOrb() && !runningVoiceTask()
+                        ) {
                             ListeningState.show(ListeningMode.HIDDEN)
                             status(IDLE_STATUS)
                         }
@@ -289,11 +331,12 @@ class HandsFreeService : Service() {
         keyword: KeywordCheck,
         token: VoiceTurns.Session?,
         conversation: Long?,
+        midTask: Boolean,
     ): WakeSignal {
         val recorder = openRecorder() ?: return WakeSignal.None
         val effects = AudioEffects(recorder.audioSessionId)
         try {
-            val decoder = if (conversation != null) {
+            val decoder = if (conversation != null || midTask) {
                 Recognizer(model, RATE.toFloat()).apply {
                     setWords(true)
                     setEndpointerDelays(5.0f, 0.75f, 15.0f)
@@ -309,11 +352,19 @@ class HandsFreeService : Service() {
                 keyword.reset()
                 var trigger = JarvisWake()
                 val gate = SpeechEnergyGate()
-                ListeningState.show(if (conversation == null) ListeningMode.HIDDEN else ListeningMode.FOLLOW_UP)
-                status(if (conversation == null) IDLE_STATUS else FOLLOW_UP_STATUS)
+                ListeningState.show(when {
+                    midTask -> ListeningMode.TASK
+                    conversation != null -> ListeningMode.FOLLOW_UP
+                    else -> ListeningMode.HIDDEN
+                })
+                status(when {
+                    midTask -> TASK_STATUS
+                    conversation != null -> FOLLOW_UP_STATUS
+                    else -> IDLE_STATUS
+                })
                 val buffer = ShortArray(RATE / 20)
                 var frames = 0
-                while (currentCoroutineContext().isActive && ready() && session.value === token) {
+                while (currentCoroutineContext().isActive && ready() && session.value === token && runningVoiceTask() == midTask) {
                     if (frames++ % 20 == 0 && !allowed()) return WakeSignal.None
                     val n = recorder.read(buffer, 0, buffer.size)
                     check(n > 0)
@@ -355,7 +406,11 @@ class HandsFreeService : Service() {
                 if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
             }
             recorder.release()
-            if (!ListeningState.muted && conversation == null) ListeningState.show(ListeningMode.HIDDEN)
+            if (!ListeningState.muted && conversation == null && !midTask && !runningVoiceTask() &&
+                !com.phoneuse.app.ReadAloud.speakingOrTailForOrb()
+            ) {
+                ListeningState.show(ListeningMode.HIDDEN)
+            }
         }
     }
 
@@ -368,16 +423,25 @@ class HandsFreeService : Service() {
         allowOfflineFallback: Boolean,
     ): Boolean {
         val languageTag = speechLanguageTag(AppGraph.voiceLanguageNow(), Locale.getDefault())
-        val result = HandsFreeSpeech.capture(this, languageTag, timeoutMs) {
-            ready() && allowed() && session.value === token &&
-                !buttonWake.hasPending(SystemClock.elapsedRealtime())
+        _capturing.value = true
+        val result = try {
+            HandsFreeSpeech.capture(this, languageTag, timeoutMs) {
+                ready() && allowed() && session.value === token &&
+                    !buttonWake.hasPending(SystemClock.elapsedRealtime())
+            }
+        } finally {
+            _capturing.value = false
         }
         when (result) {
-            is SpeechCaptureResult.Command -> return dispatchCommand(conversation, token, result.text)
+            is SpeechCaptureResult.Command -> {
+                if (AppGraph.runner.running.value) pendingFollowUpAt = SystemClock.elapsedRealtime()
+                return dispatchCommand(conversation, token, result.text)
+            }
             SpeechCaptureResult.NoSpeech -> return false
             is SpeechCaptureResult.Fallback -> {
                 if (!allowOfflineFallback || !ready() || !allowed() || session.value !== token) return false
                 val offline = captureOfflineCommand(model, token, mode) ?: return false
+                if (AppGraph.runner.running.value) pendingFollowUpAt = SystemClock.elapsedRealtime()
                 return dispatchCommand(conversation, token, offline)
             }
         }
@@ -434,17 +498,52 @@ class HandsFreeService : Service() {
 
     private suspend fun dispatchCommand(conversation: Long?, token: VoiceTurns.Session?, command: String): Boolean =
         withContext(Dispatchers.Main.immediate) {
-            if (!ready() || !allowed() || session.value !== token) return@withContext false
+            if (!allowed() || session.value !== token) return@withContext false
+            if (ListeningState.muted || dictating || VoiceBridge.activeSession.value != null || AlarmVoiceState.active ||
+                !unlocked() || audio.mode != AudioManager.MODE_NORMAL
+            ) {
+                return@withContext false
+            }
             if (stopsListening(command)) {
                 stopListening(this@HandsFreeService)
                 return@withContext true
             }
-            if (conversation != token?.let { AppGraph.runner.followUpConversation(it) }) return@withContext false
-            ListeningState.show(ListeningMode.HIDDEN)
-            if (AssistSession.currentBlocker() == null) {
-                AppGraph.runner.send(conversation, command, Source.ASSIST, voiceSession = token)
+            if (AppGraph.runner.running.value) {
+                if (stopsRunningTask(command)) {
+                    pendingFollowUpAt = 0L
+                    AppGraph.runner.stop()
+                    return@withContext true
+                }
+                if (!AppGraph.runner.allowMidTaskVoice()) {
+                    pendingFollowUpAt = 0L
+                    return@withContext false
+                }
+                if (AppGraph.runner.steerOrAnswerOverlay(command)) {
+                    pendingFollowUpAt = 0L
+                    return@withContext true
+                }
+                withTimeoutOrNull(2_500L) { AppGraph.runner.running.first { !it } }
+                val targetConversation = token?.let { AppGraph.runner.followUpConversation(it) }
+                    ?: AppGraph.runner.activeConversation.value
+                pendingFollowUpAt = 0L
+                ListeningState.show(ListeningMode.TASK)
+                if (!AppGraph.runner.send(targetConversation, command, Source.ASSIST, voiceSession = token)) {
+                    ListeningState.show(ListeningMode.HIDDEN)
+                    return@withContext false
+                }
+                return@withContext true
             }
-            true
+            if (conversation != token?.let { AppGraph.runner.followUpConversation(it) }) return@withContext false
+            ListeningState.show(ListeningMode.TASK)
+            if (AssistSession.currentBlocker() == null) {
+                if (!AppGraph.runner.send(conversation, command, Source.ASSIST, voiceSession = token)) {
+                    ListeningState.show(ListeningMode.HIDDEN)
+                    return@withContext false
+                }
+                return@withContext true
+            }
+            ListeningState.show(ListeningMode.HIDDEN)
+            false
         }
 
     private fun openRecorder(): AudioRecord? {

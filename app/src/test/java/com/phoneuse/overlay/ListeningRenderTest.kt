@@ -19,22 +19,26 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], manifest = Config.NONE, application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ListeningRenderTest {
-    @Test fun controlsRenderAndDispatchTheFiveActions() {
-        val taps = mutableListOf<VoiceButton>()
-        var minimized = false
-        val bar = ListeningBar(RuntimeEnvironment.getApplication(), ListeningMode.COMMAND,
-            { taps.add(it) }, { minimized = true })
+    @Test fun blueOrbRendersAndTracksAllModesWithoutStopButtons() {
+        val context = RuntimeEnvironment.getApplication()
+        val orb = ListeningOrb(context, ListeningMode.COMMAND)
         val exact = View.MeasureSpec.EXACTLY
-        bar.measure(View.MeasureSpec.makeMeasureSpec(538, exact), View.MeasureSpec.makeMeasureSpec(104, exact))
-        bar.layout(0, 0, 538, 104)
-        assertEquals(5, bar.childCount)
+        orb.measure(View.MeasureSpec.makeMeasureSpec(104, exact), View.MeasureSpec.makeMeasureSpec(104, exact))
+        orb.layout(0, 0, 104, 104)
+
         val bitmap = Bitmap.createBitmap(576, 304, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.rgb(38, 39, 45))
-        canvas.save()
-        canvas.translate(19f, 26f)
-        bar.draw(canvas)
-        canvas.restore()
+
+        val modes = listOf(ListeningMode.COMMAND, ListeningMode.TASK, ListeningMode.SPEAKING, ListeningMode.FOLLOW_UP)
+        for ((index, mode) in modes.withIndex()) {
+            orb.setMode(mode)
+            assertFalse(orb.contentDescription.isNullOrEmpty())
+            canvas.save()
+            canvas.translate(27f + 139f * index, 26f)
+            orb.draw(canvas)
+            canvas.restore()
+        }
         val art = ListeningArt()
         for (i in 0 until 4) {
             canvas.save()
@@ -45,14 +49,12 @@ class ListeningRenderTest {
         val file = File("build/reports/listening-controls/voice.png")
         file.parentFile?.mkdirs()
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        assertTrue(Color.blue(bitmap.getPixel(288, 121)) > 120)
-        assertTrue(Color.blue(bitmap.getPixel(288, 40)) < 55)
+
+        assertTrue(Color.blue(bitmap.getPixel(79, 121)) > 120)
+        assertTrue(Color.blue(bitmap.getPixel(79, 40)) < 55)
         assertTrue(Color.red(bitmap.getPixel(496, 252)) > Color.red(bitmap.getPixel(79, 252)))
-        for (i in 0 until 5) {
-            assertFalse(bar.getChildAt(i).contentDescription.isNullOrEmpty())
-            bar.getChildAt(i).performClick()
-        }
-        assertTrue(minimized)
-        assertEquals(listOf(VoiceButton.NEW, VoiceButton.OPEN, VoiceButton.MUTE, VoiceButton.CLOSE), taps)
+
+        orb.setMode(ListeningMode.MUTED)
+        assertTrue(orb.contentDescription.toString().contains("muted", ignoreCase = true))
     }
 }

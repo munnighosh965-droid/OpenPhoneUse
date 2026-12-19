@@ -197,7 +197,9 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
         super.onShow(args, showFlags)
         allowVoiceOnShow = showFlags and (SHOW_SOURCE_APPLICATION or SHOW_SOURCE_ACTIVITY) == 0
         val action = AppGraph.assistAction.value
-        if (action == AssistAction.TYPE && HandsFreeService.active.value && canWakeJarvis(action)) {
+        if (action == AssistAction.TYPE && HandsFreeService.active.value &&
+            (canWakeJarvis(action) || canWakeJarvis(action, allowMidTask = true))
+        ) {
             // Skip creating a visible session window when the hands-free listener is already running.
             setUiEnabled(false)
             allowVoiceOnShow = false
@@ -217,14 +219,19 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
      * Checked on open and again just before the microphone starts. An unreadable lock state counts as locked, and an
      * unreadable screen state as off.
      */
-    private fun canWakeJarvis(action: AssistAction): Boolean {
+    private fun canWakeJarvis(action: AssistAction, allowMidTask: Boolean = false): Boolean {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
+        val canStart = if (allowMidTask) {
+            PhoneUseAccessibilityService.instance?.overlay != null && AppGraph.runner.allowMidTaskVoice()
+        } else {
+            AssistSession.currentBlocker() == null
+        }
         return shouldOpenJarvis(
             action = action,
             openedBySystem = allowVoiceOnShow,
-            canStartTask = AssistSession.currentBlocker() == null,
+            canStartTask = canStart,
             keyguardLocked = keyguard?.isKeyguardLocked != false,
             screenOn = power?.isInteractive == true,
             touchExploration = accessibility?.isTouchExplorationEnabled == true,

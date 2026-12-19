@@ -13,9 +13,12 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.phoneuse.BuildConfig
+import com.phoneuse.app.ReadAloud
 import com.phoneuse.overlay.AgentPhase
 import com.phoneuse.overlay.ListeningOverlay
+import com.phoneuse.voice.ListeningMode
 import com.phoneuse.voice.ListeningState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import com.phoneuse.overlay.OverlayManager
 import com.phoneuse.overlay.OverlayUserGate
@@ -29,9 +32,24 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+
+internal fun resolveOrbMode(
+    micMode: ListeningMode,
+    overlayShown: Boolean,
+    speakingOrb: Boolean,
+): ListeningMode = when {
+    micMode != ListeningMode.HIDDEN -> micMode
+    overlayShown -> ListeningMode.TASK
+    speakingOrb -> ListeningMode.SPEAKING
+    else -> ListeningMode.HIDDEN
+}
 
 class PhoneUseAccessibilityService : AccessibilityService() {
 
@@ -41,8 +59,9 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
     /** Routine device triggers live here: this service stays alive, so its receivers keep arriving. */
     private var routineWatcher: RoutineDeviceWatcher? = null
-    private var listeningOverlay: ListeningOverlay? = null
+    internal var listeningOverlay: ListeningOverlay? = null
     private var listeningJob: Job? = null
+    private val activeOverlay = MutableStateFlow<OverlayManager?>(null)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** Created on connect; null while the service is not connected. */
@@ -52,6 +71,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     /** The controller shared by everything in the process; it routes gestures/screenshots through [overlay]. */
     val controller = AccessibilityDeviceController(this)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -61,7 +81,12 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         listeningOverlay?.close()
         val controls = ListeningOverlay(this)
         listeningOverlay = controls
-        listeningJob = scope.launch { ListeningState.mode.collect { controls.show(it) } }
+        val overlayShown = activeOverlay.flatMapLatest { it?.shownFlow ?: flowOf(false) }
+        listeningJob = scope.launch {
+            combine(ListeningState.mode, overlayShown, ReadAloud.speakingForOrb) { micMode, shown, speaking ->
+                resolveOrbMode(micMode, shown, speaking)
+            }.distinctUntilChanged().collect { controls.show(it) }
+        }
         debugReceiver?.let { runCatching { unregisterReceiver(it) } }
         debugReceiver = null
         if (BuildConfig.DEBUG) registerDebugReceiver()
@@ -79,6 +104,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         overlay?.destroy()
         val manager = OverlayManager(this)
         overlay = manager
+        activeOverlay.value = manager
         controller.overlay = manager
         return manager
     }
@@ -172,6 +198,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         listeningOverlay = null
         overlay?.destroy()
         overlay = null
+        activeOverlay.value = null
         controller.overlay = null
         debugReceiver?.let { runCatching { unregisterReceiver(it) } }
         debugReceiver = null

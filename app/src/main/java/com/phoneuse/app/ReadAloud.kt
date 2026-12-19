@@ -51,36 +51,64 @@ object ReadAloud {
     /** True while a reply is being read; the chat's menu offers "읽기 멈추기" then. */
     val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
 
+    private val _speakingForOrb = MutableStateFlow(false)
+    val speakingForOrb: StateFlow<Boolean> = _speakingForOrb.asStateFlow()
+
+    @Volatile private var orbTailActive = false
+
+    fun speakingOrTailForOrb(): Boolean = orbTailActive && microphoneBlocked()
+
     /** Reads [text] (Markdown marks dropped) in [language] (a BCP-47 tag; null = the device language). */
     @Synchronized
-    fun speak(context: Context, text: String, language: String? = null) {
+    fun speak(context: Context, text: String, language: String? = null, showOrb: Boolean = false) {
         val plain = plain(text)
         if (plain.isBlank()) return
         val locale = language?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
         stop()
+        orbTailActive = showOrb
+        _speakingForOrb.value = showOrb
         _speaking.value = true
-        if (locale.language == "en" && plain.none { it.isLetter() && it.code > 0x024F }) {
+        val hasHangul = plain.any { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' || it in '\u3130'..'\u318F' }
+        val hasNonLatin = plain.any { it.isLetter() && it.code > 0x024F }
+        val hasAsciiLetters = plain.any { it in 'A'..'Z' || it in 'a'..'z' }
+        val useBritish = !hasNonLatin && (locale.language == "en" || (language == null && hasAsciiLetters))
+        if (useBritish) {
             val id = ++reading
             val app = context.applicationContext
             playback = scope.launch {
+                var fellBack = false
                 try {
                     BritishSpeech.speak(app, plain)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
-                    Log.w(TAG, "UK speech failed", e)
+                    Log.w(TAG, "UK speech failed; falling back to system TTS", e)
+                    fellBack = startPlatformTtsFallback(app, plain, if (locale.language == "en") locale else Locale.UK, id)
                 } catch (e: LinkageError) {
-                    Log.w(TAG, "UK speech unavailable", e)
+                    Log.w(TAG, "UK speech unavailable; falling back to system TTS", e)
+                    fellBack = startPlatformTtsFallback(app, plain, if (locale.language == "en") locale else Locale.UK, id)
                 } finally {
-                    synchronized(this@ReadAloud) { if (id == reading) finished() }
+                    if (!fellBack) synchronized(this@ReadAloud) { if (id == reading) finished() }
                 }
             }
             return
         }
+        val speechLocale = if (hasHangul && locale.language != "ko") Locale.KOREAN else locale
+        startPlatformTtsLocked(context.applicationContext, plain, speechLocale)
+    }
+
+    @Synchronized
+    private fun startPlatformTtsFallback(context: Context, plain: String, locale: Locale, expectedId: Int): Boolean {
+        if (expectedId != reading || !_speaking.value) return false
+        startPlatformTtsLocked(context, plain, locale)
+        return _speaking.value
+    }
+
+    private fun startPlatformTtsLocked(app: Context, plain: String, locale: Locale) {
         val engine = tts
         if (engine == null) {
             pending = plain to locale
-            tts = TextToSpeech(context.applicationContext) { status -> onInit(status) }
+            tts = TextToSpeech(app) { status -> onInit(status) }
             return
         }
         if (!ready) {
@@ -97,14 +125,16 @@ object ReadAloud {
         playback = null
         pending = null
         lastChunk = null
+        orbTailActive = false
         tts?.stop()
-        if (speaking.value) finished()
+        if (speaking.value || _speakingForOrb.value) finished()
     }
 
     private fun finished() {
         // Block the speaker tail as well as playback so it cannot become a follow-up.
         quietUntil = android.os.SystemClock.elapsedRealtime() + 600
         _speaking.value = false
+        _speakingForOrb.value = false
     }
 
     @Synchronized

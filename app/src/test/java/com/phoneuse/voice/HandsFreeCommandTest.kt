@@ -76,4 +76,13 @@ class HandsFreeCommandTest {
         assertEquals("open maps", evaluateOfflineTokens("open maps", listOf(0.88, 0.91), hasRealSpeech = true))
         assertEquals("stop listening", evaluateOfflineTokens("stop listening", listOf(0.55, 0.58), hasRealSpeech = true))
     }
+
+    @Test fun exactTaskStopPhrasesCancelWithoutBlockingMultiWordInstructions() {
+        for (phrase in listOf("stop", "Stop.", "cancel", "stop task", "cancel task!", "stop working", "abort", "중단", "멈춰")) {
+            assertTrue(phrase, stopsRunningTask(phrase))
+        }
+        for (instruction in listOf("stop the music", "stop scrolling", "open bus stop", "stop listening", "cancel my alarm")) {
+            assertFalse(instruction, stopsRunningTask(instruction))
+        }
+    }
 }
